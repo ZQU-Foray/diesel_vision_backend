@@ -41,25 +41,29 @@ int main(int argc, char** argv) {
         c.tcp_speed_m_s = .04;
         c.tcp_accel_m_s2 = .08;
         const bool camera_task =
-            argc == 6 && std::string(argv[5]).find("camera") != std::string::npos;
+            argc >= 6 && std::string(argv[5]).find("camera") != std::string::npos;
         // 侧装镜头采用较高合成拍摄初态；须与MuJoCo初始化一致，不是实物归位命令。
-        const LevelArmAngles start{0, 1.0471975511965976, camera_task ? .15 : -.3490658503988659};
+        LevelArmAngles start{0, 1.0471975511965976, camera_task ? .15 : -.3490658503988659};
+        if (argc == 9)
+            start = {std::stod(argv[6]), std::stod(argv[7]), std::stod(argv[8])};
         TcpGoal goal;
         goal.base_tcp.translation() = Eigen::Vector3d(.20, 0, .10);
         goal.endpoint_tcp.translation() = Eigen::Vector3d(0, 0, -.025);
         const Eigen::Matrix3d downward =
             Eigen::AngleAxisd(3.141592653589793, Eigen::Vector3d::UnitX()).toRotationMatrix();
         goal.endpoint_tcp.linear() = downward; // 合成工具长25mm，局部+Z为向下接近方向。
-        if (argc != 1 && argc != 5 && argc != 6)
-            throw std::invalid_argument("usage: bridge [x y z yaw [block]]");
+        if (argc != 1 && argc != 5 && argc != 6 && argc != 9)
+            throw std::invalid_argument(
+                "usage: bridge [x y z yaw [mode [start_yaw upper forearm]]]");
         if (argc >= 5) {
             goal.base_tcp.translation() =
                 Eigen::Vector3d(std::stod(argv[1]), std::stod(argv[2]), std::stod(argv[3]));
             goal.base_tcp.linear() =
                 Eigen::AngleAxisd(std::stod(argv[4]), Eigen::Vector3d::UnitZ()).toRotationMatrix();
         }
-        const std::string mode = argc == 6 ? argv[5] : "direct";
+        const std::string mode = argc >= 6 ? argv[5] : "direct";
         const bool detour = mode.find("detour") != std::string::npos;
+        const bool top_down = detour || mode.find("yaw") != std::string::npos;
         const bool block = mode.find("block") != std::string::npos || detour;
         if (mode.find("camera") != std::string::npos) {
             // 图像测量和相机外参分开输入；同一模拟采样时刻，不接物体真值。
@@ -90,20 +94,24 @@ int main(int argc, char** argv) {
             object_tcp.translation() =
                 Eigen::Vector3d(0, 0, -.015); // 水平标记板在期望TCP上方15mm，顶抓仿真配置。
             goal.base_tcp = *object * object_tcp;
+            // 点位顶抓按目标位置转底座，不把物体图案朝向误当底座目标角。
             const double yaw =
-                std::atan2(goal.base_tcp.linear()(1, 0), goal.base_tcp.linear()(0, 0));
+                std::atan2(goal.base_tcp.translation().y(), goal.base_tcp.translation().x());
             const Eigen::Matrix3d horizontal =
                 Eigen::AngleAxisd(yaw, Eigen::Vector3d::UnitZ()).toRotationMatrix();
-            if ((goal.base_tcp.linear() - horizontal).norm() > .15)
+            if ((goal.base_tcp.linear().col(2) - Eigen::Vector3d::UnitZ()).norm() > .15)
                 throw std::invalid_argument("observed orientation incompatible");
-            // 水平工具任务只消费观测yaw；小roll/pitch测量误差不是可执行自由度。
+            if (goal.base_tcp.translation().head<2>().norm() < 1e-6)
+                throw std::invalid_argument("target_on_yaw_axis");
+            // 无独立腕yaw；只检查平面法向，抓取方向仍竖直向下。
             goal.base_tcp.linear() = horizontal;
             // 三自由度只允许径向位置与yaw一致；小测量侧偏可容忍2mm后投影，否则拒绝。
             const Eigen::Vector3d local = horizontal.transpose() * goal.base_tcp.translation();
             if (std::abs(local.y()) > .002)
                 throw std::invalid_argument("observed lateral mismatch");
             goal.base_tcp.translation() = horizontal * Eigen::Vector3d(local.x(), 0, local.z());
-            std::cerr << "CAMERA基座TCP=" << goal.base_tcp.translation().transpose() << "\n";
+            std::cerr << "CAMERA基座TCP=" << goal.base_tcp.translation().transpose()
+                      << " yaw_rad=" << yaw << "\n";
         }
         goal.base_tcp.linear() = goal.base_tcp.linear() * downward;
         const Eigen::Vector3d obstacle =
@@ -124,8 +132,8 @@ int main(int argc, char** argv) {
         };
         // 140mm为合成场景安全高度；顶抓失败不退回旧的斜向末段。
         const auto p =
-            detour ? plan_top_down_route(c, collision, start, Eigen::Vector3d::Zero(), goal, .14)
-                   : plan_route(c, collision, start, Eigen::Vector3d::Zero(), goal, {});
+            top_down ? plan_top_down_route(c, collision, start, Eigen::Vector3d::Zero(), goal, .14)
+                     : plan_route(c, collision, start, Eigen::Vector3d::Zero(), goal, {});
         std::cout << std::setprecision(17);
         for (const auto& r : p.attempts)
             std::cerr << "路线候选: " << r << "\n";

@@ -42,3 +42,5 @@ motor_angle_mapping增加逆速度/加速度线性映射；不复用位置零位
 
 不记录build/install/log/.git或缓存产物。
 顶抓路线：`arm/route_plan`新增`plan_top_down_route`，准备段后强制水平与竖直两段TCP直线。
+yaw场景：`src/arm/motion_sim_bridge.cpp`从相机观测的基座目标位置生成底座yaw；沿用三段顶抓，不新增视觉依赖。
+同一仿真桥接受显式起始三几何角，供仓库外的多姿态测试；无相机/动力学依赖迁入业务库。
