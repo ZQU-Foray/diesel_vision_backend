@@ -43,6 +43,9 @@ struct AimPipelineConfig {
     TrackerConfig tracker;
     AimBackend backend = AimBackend::TrackerEkf;
     double prediction_s = 0.0; // 显式实验提前量 不暗中添加未知延迟或飞行时间
+    // TempLost 期间的保持窗口：<=0 表示按 tracker.max_missed_frames × 20 ms 自动推导，
+    // 避免固定 80 ms 比 max_missed_frames 先失效（Q-35 实测 60% 丢帧下 54/59 失效帧属此类）。
+    double predicted_hold_s = -1.0;
     FreshnessPolicy freshness; // 时间新鲜度门限 与 NativeControlLoop 共用同一份
     FusionConfig fusion; // 多源观测融合参数（来源优先级、过期门限、同板合并）
 };

@@ -53,8 +53,10 @@ TrackerConfig runtime_tracker_config(double radius, double gate) {
     c.radius_m = radius;
     c.armor_count = 4;
     c.association_gate_m = gate;
-    c.confirmation_frames = 3;
-    c.max_missed_frames = 8;
+    // Q-35：80% 丢帧下"连续 3 帧"概率仅 0.8%，重建几乎不可能；2 帧 + 16 帧容忍
+    // 把 ω=0 的 43% 提到 62%（同种子配对，见 exp/q35_backend_sim/RESULT.md §5）。
+    c.confirmation_frames = 2;
+    c.max_missed_frames = 16;
     c.max_frame_gap_s = .25;
     c.association_strategy = AssociationStrategy::AngularScored;
     c.sensor_origin_world = Eigen::Vector3d::Zero();
@@ -163,8 +165,11 @@ AimPipelineResult AimPipeline::process_observations(std::vector<Observation> obs
         const auto& tracked = *result.tracked;
         if (!tracked.predicted_only && tracked.associated_observation_index >= 0)
             last_associated_s_ = stamp;
+        const double hold_s = config_.predicted_hold_s > 0.0
+                                  ? config_.predicted_hold_s
+                                  : 0.02 * static_cast<double>(config_.tracker.max_missed_frames);
         const bool short_lost = tracked.state == TrackerState::TempLost &&
-                                last_associated_s_ >= 0 && stamp - last_associated_s_ <= .08;
+                                last_associated_s_ >= 0 && stamp - last_associated_s_ <= hold_s;
         if (!tracked.target || (tracked.state != TrackerState::Tracking && !short_lost)) {
             if (tracked.state == TrackerState::Lost)
                 previous_selected_ = -1;
