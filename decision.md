@@ -83,6 +83,8 @@ C++计算由文本进程适配器复用，Python仅MuJoCo步进、显示、记�
 
 新增AimPipeline公共接口：复用VisionFrameResult或直接调用同帧双模型/PnP，再加载候选手眼、主机接收时刻SLERP、转换世界观测、调用既有Tracker/EKF/选板与DirectWorldAimSolver。NativeControlLoop独立1ms轮询USB、约100Hz发送，不再经Python坐标适配或世界系worker。候选JSON方向、旋转正交性和内参路径强校验；候选警告保留，不硬编码个人路径。
 
+（当前未实现：CMake 未定义 foray_auto_aim_runtime 可执行入口，见 plan.md「当前 Agent State」。以下为该入口的原始设计记录，保留作参考。）
+
 foray_auto_aim_runtime与原只读工具共享海康取图实现，但为不同可执行入口：旧live_debug仍只读，新runtime默认只观察，必须人工开始。调试台两组仅切换同一C++流水线的完整模式/单板旁路，Python只处理按钮和显示。弹道接口仍独立，不添加发射或底盘控制。控制保留原准入：新鲜READY姿态、MCU link=3、fault=0、新鲜状态、新鲜图像；过期撤销，人工停止不自动恢复，断链解除使能。
 
 本次不调整既有实验EKF参数；0.17m半径先验及其漂移问题不因迁移而视为解决。世界系原点暂固定于云台原点，移动底盘需另接平移定位。30ms主机时刻插值不是曝光/MCU时钟精确同步。普通线程含锁与动态分配，不宣称硬实时。当前海康相机不在USB/MVS枚举中，实机运动验收保留待办。

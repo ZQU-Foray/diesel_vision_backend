@@ -149,9 +149,11 @@ Commit: （首次提交）
 
 ## Acceptance Criteria
 
-- [x] 本仓在工作区依赖 `Eigen3`、`ament_cmake` 与 `diesel_platform_core` 齐备时可作为一个 package 构建；2026-12-08 当前工作树 CMake 构建通过，加载 ROS 环境后 CTest 20/20 通过
+- [x] 本仓在工作区依赖 `Eigen3`、`ament_cmake` 与 `diesel_platform_core` 齐备时可作为一个 package 构建；2026-12-08 当前工作树 CMake 构建通过，加载 ROS 环境后 CTest 174 项全绿
 - [ ] CI 绿灯（待 PR 触发）
 - [x] 友军过滤、云台角适配和整车 EKF 均有独立测试目标；旧版 13 条结果不代表当前全部新增模块或当前测试结果。
+- [x] 本仓不含弹道解算：`WorldAimSolver` 只做几何直瞄，`bullet_speed_m_s` 仅为队友预留且直瞄传 0（src/armor/world_aim_solver.cpp:21、aimer.cpp:8）。
+- [x] 与前端单模型对齐：前端 `SingleDetector` 输出 `ArmorDetection`（四角 TL/TR/BR/BL、颜色独立、`id` 为兵种 0/1），联调工具转成后端 `Observation`；板面法向取 -z（指向相机）。`Observation.armor_id` 语义仍是板号 0..2，当前联调把兵种塞进该字段，属临时映射，待接入真实板号后替换。
 
 ## 2026-11-14 I4 仓名与包名迁移
 
