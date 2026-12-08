@@ -46,6 +46,12 @@ std::optional<Eigen::Quaterniond> interpolate_attitude(const std::vector<Attitud
     return std::nullopt;
 }
 
+int resolve_target_type(const Observation& observation) {
+    if (observation.target_type >= 0 && observation.target_type <= 2)
+        return observation.target_type;
+    return 1; // 未知类别按步兵先验，避免把板号当类别
+}
+
 TrackerConfig runtime_tracker_config(double radius, double gate) {
     if (!std::isfinite(radius) || radius <= 0 || !std::isfinite(gate) || gate <= 0)
         throw std::invalid_argument("invalid tracker geometry");
@@ -148,12 +154,9 @@ AimPipelineResult AimPipeline::process_observations(std::vector<Observation> obs
         const Eigen::Vector3d normal = (*q) * (handeye_.rotation * observation.normal_camera);
         if (!normal.allFinite() || std::hypot(normal.x(), normal.y()) < 1e-6)
             continue;
-        // Q-36：外来前端常给 armor_id=-1（未知板号），而 Tracker 把该字段当目标类别，
-        // -1 会被 valid() 整条拒掉（实测 300/300 帧 Lost）。未知时退回步兵先验，
-        // 待 Observation 增加独立的 target_type 字段后再按真实类别传。
-        const int target_type =
-            (observation.armor_id >= 0 && observation.armor_id <= 2) ? observation.armor_id : 1;
-        tracked_observations.push_back({world, std::atan2(normal.y(), normal.x()), target_type});
+        // Q-36：板号与目标类别分离；类别缺省按步兵先验，避免整条观测被 valid() 拒掉。
+        tracked_observations.push_back(
+            {world, std::atan2(normal.y(), normal.x()), resolve_target_type(observation)});
     }
     result.world_observation_count = static_cast<int>(tracked_observations.size());
     if (config_.backend == AimBackend::DirectPnP) {

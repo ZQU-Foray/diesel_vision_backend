@@ -34,6 +34,9 @@ struct Observation {
     bool normal_valid = false;       ///< PnP 多解或退化时法向不可用，只保留位置
     double reprojection_error = 0.0; ///< 前端重投影误差，像素
     double confidence = 0.0;         ///< 检测置信度 0..1
+    /// 目标类别（0 哨兵 / 1 步兵 / 2 重装 / -1 未知）。与 armor_id（局部板号）分离：
+    /// 前端只认得兵种时填这里，板号留给跟踪器按几何推断。
+    int target_type = -1;
 };
 
 } // namespace diesel_vision_backend

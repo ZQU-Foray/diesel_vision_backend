@@ -17,6 +17,10 @@ namespace diesel_vision_backend {
 
 // 候选手眼外参 相机点乘R再加t得到云台点 只在这里转换一次
 // 标定文件由装配入口读取（读文件属前端/装配职责），本仓只接收结果。
+/// 目标类别解析：优先用 Observation.target_type；缺省时按步兵先验，
+/// 不再把 armor_id（板号）当类别用。
+int resolve_target_type(const Observation& observation);
+
 struct HandEyeCalibration {
     Eigen::Matrix3d rotation = Eigen::Matrix3d::Identity();
     Eigen::Vector3d translation_m = Eigen::Vector3d::Zero();

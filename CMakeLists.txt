@@ -83,6 +83,9 @@ if(BUILD_TESTING)
     ament_add_gtest(test_world_snapshot test/test_world_snapshot.cpp)
     target_link_libraries(test_world_snapshot ${PROJECT_NAME})
 
+    ament_add_gtest(test_target_type test/test_target_type.cpp)
+    target_link_libraries(test_target_type ${PROJECT_NAME})
+
     ament_add_gtest(test_aim_pipeline test/test_aim_pipeline.cpp)
     target_link_libraries(test_aim_pipeline ${PROJECT_NAME})
     ament_add_gtest(test_native_control_loop test/test_native_control_loop.cpp)
