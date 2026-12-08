@@ -2,6 +2,7 @@
 #include "diesel_vision_backend/arm/motion_pipeline.hpp"
 #include "diesel_vision_backend/arm/observation.hpp"
 #include "diesel_vision_backend/arm/route_plan.hpp"
+#include "diesel_vision_backend/arm/task_controller.hpp"
 #include <algorithm>
 #include <iomanip>
 #include <iostream>
@@ -116,10 +117,15 @@ int main(int argc, char** argv) {
         goal.base_tcp.linear() = goal.base_tcp.linear() * downward;
         const Eigen::Vector3d obstacle =
             detour ? Eigen::Vector3d(.20, 0, .035) : Eigen::Vector3d(.18, 0, .10);
+        bool recovery_blocked = false;
+        const auto observe_endpoint =
+            LevelArmModel(c.geometry).forward(start).base_endpoint.translation().eval();
         CollisionCheck collision = [&](const auto&, const LevelArmState& state) {
             const Eigen::Vector3d root = Eigen::Vector3d::Zero();
             const Eigen::Vector3d end = state.base_endpoint.translation();
             const Eigen::Vector3d tcp = state.base_endpoint * goal.endpoint_tcp.translation();
+            if (recovery_blocked && (end - observe_endpoint).norm() < .02)
+                return CollisionVerdict::Collision;
             // 简化杆胶囊半径8mm、工具6mm、额外余量2mm；地面在基座原点下方30mm。
             if (std::min({root.z(), state.elbow_m.z(), end.z(), tcp.z()}) - .010 <= -.030)
                 return CollisionVerdict::Collision;
@@ -131,8 +137,8 @@ int main(int argc, char** argv) {
             return CollisionVerdict::Free;
         };
         // 140mm为合成场景安全高度；顶抓失败不退回旧的斜向末段。
-        const auto p =
-            top_down ? plan_top_down_route(c, collision, start, Eigen::Vector3d::Zero(), goal, .14)
+        auto p = top_down
+                     ? plan_top_down_route(c, collision, start, Eigen::Vector3d::Zero(), goal, .14)
                      : plan_route(c, collision, start, Eigen::Vector3d::Zero(), goal, {});
         std::cout << std::setprecision(17);
         for (const auto& r : p.attempts)
@@ -146,6 +152,25 @@ int main(int argc, char** argv) {
         FeedbackPolicy policy{.02, .01, .002, .008, .25, .25, p.motion_duration_s + 4.0};
         policy.max_cartesian_error_m = .001; // 1mm为当前理想仿真末段横向误差验收值，不是实机指标。
         ArmExecutionMonitor monitor(p.segments[0], policy, collision, 0);
+        const bool task_mode = mode.find("task") != std::string::npos;
+        ArmTaskController task({.02, 2., 30., 2., 40., 3., .25, 1, start});
+        TaskDecision decision;
+        Eigen::Vector3d hold = Eigen::Vector3d::Zero();
+        bool holding = false;
+        RunReply pending_run = RunReply::None;
+        auto initialize_task = [&] {
+            TaskInput i;
+            i.feedback_valid = true;
+            i.stationary = true;
+            i.target_stamp_s = 0;
+            decision = task.step(i);
+            i.reply_id = decision.request_id;
+            i.plan_reply = PlanReply::Ready;
+            i.plan_start_matches_feedback = true;
+            decision = task.step(i);
+        };
+        if (task_mode)
+            initialize_task();
         std::cerr << "SELECT route=" << p.selected_route << " segments=" << p.segments.size()
                   << "\n";
         std::cout << "PLAN " << p.motion_duration_s << " " << start.base_yaw << " "
@@ -156,10 +181,80 @@ int main(int argc, char** argv) {
             std::istringstream input(line);
             std::string command;
             input >> command;
-            if (command == "SAMPLE") {
+            if (command == "TASK") {
+                if (!task_mode)
+                    throw std::invalid_argument("TASK requires task mode");
+                TaskInput i;
+                Eigen::Vector3d motors, velocity;
+                std::string event;
+                if (!(input >> i.now_s >> i.feedback_stamp_s >> motors[0] >> motors[1] >>
+                      motors[2] >> velocity[0] >> velocity[1] >> velocity[2] >> event))
+                    throw std::invalid_argument("invalid TASK");
+                i.feedback_valid = motors.allFinite() && velocity.allFinite();
+                const auto measured_joints =
+                    c.mapping.to_joint_angles({motors[0], motors[1], motors[2]});
+                if (!measured_joints)
+                    throw std::invalid_argument("invalid joint mapping");
+                i.hardware_fault = collision(*measured_joints,
+                                             LevelArmModel(c.geometry).forward(*measured_joints)) !=
+                                   CollisionVerdict::Free;
+                i.hardware_fault =
+                    i.hardware_fault ||
+                    check_target_angles(*measured_joints, c.mapping, c.limits).status !=
+                        TargetAngleStatus::WithinStaticLimits;
+                i.stationary = velocity.cwiseAbs().maxCoeff() < .008;
+                i.recover = event == "recover" || event == "blocked";
+                i.cancel = event == "cancel";
+                if (event == "blocked")
+                    recovery_blocked = true; // 故障注入：观察位附近新增20mm禁入球。
+                i.reply_id = decision.request_id;
+                i.run_reply = pending_run;
+                pending_run = RunReply::None;
+                decision = task.step(i);
+                if (decision.action == TaskAction::RequestStop && !holding) {
+                    // 合成位置保持，不清零实际速度；后续靠反馈判断是否停稳。
+                    hold = motors;
+                    holding = true;
+                }
+                if (decision.action == TaskAction::PlanRecovery) {
+                    MotorAngles measured{motors[0], motors[1], motors[2]};
+                    const auto current = c.mapping.to_joint_angles(measured);
+                    TcpGoal recovery_goal = goal;
+                    recovery_goal.base_tcp =
+                        LevelArmModel(c.geometry).forward(start).base_endpoint * goal.endpoint_tcp;
+                    p = plan_route(c, collision, *current, Eigen::Vector3d::Zero(), recovery_goal,
+                                   {});
+                    i.reply_id = decision.request_id;
+                    i.plan_reply = p.segments.empty() ? PlanReply::Rejected : PlanReply::Ready;
+                    i.run_reply = RunReply::None;
+                    i.recover = i.cancel = false;
+                    i.plan_start_matches_feedback =
+                        !p.segments.empty() &&
+                        (p.segments.front().at(0).motors.base_motor - motors[0]) *
+                                (p.segments.front().at(0).motors.base_motor - motors[0]) <
+                            1e-12 &&
+                        std::abs(p.segments.front().at(0).motors.upper_motor - motors[1]) < 1e-6 &&
+                        std::abs(p.segments.front().at(0).motors.forearm_motor - motors[2]) < 1e-6;
+                    decision = task.step(i);
+                    if (decision.action == TaskAction::ExecutePlan) {
+                        segment = 0;
+                        segment_start = i.now_s;
+                        monitor = ArmExecutionMonitor(p.segments[0], policy, collision, i.now_s);
+                        holding = false;
+                    }
+                }
+                std::cout << "TASK " << static_cast<int>(decision.state) << " "
+                          << static_cast<int>(decision.action) << " " << decision.reason
+                          << std::endl;
+            } else if (command == "SAMPLE") {
                 double elapsed;
                 if (!(input >> elapsed))
                     throw std::invalid_argument("invalid SAMPLE");
+                if (task_mode && holding) {
+                    std::cout << "POINT " << hold.transpose() << " 0 0 0 0 0 0 0 0 0 0 0"
+                              << std::endl;
+                    continue;
+                }
                 const auto point = p.segments[segment].at(std::max(0.0, elapsed - segment_start));
                 const auto begin = p.segments[segment].at(0);
                 const auto end = p.segments[segment].at(p.segments[segment].duration_s());
@@ -176,6 +271,10 @@ int main(int argc, char** argv) {
                       f.motor_velocity[2] >> fault))
                     throw std::invalid_argument("invalid FEEDBACK");
                 f.fault = fault != 0;
+                if (task_mode && holding) {
+                    std::cout << "STATE 0 0 0 0 holding_sim_only" << std::endl;
+                    continue;
+                }
                 auto report = monitor.update(f, now);
                 if (report.status == ExecutionStatus::Arrived && segment + 1 < p.segments.size()) {
                     ++segment;
@@ -184,6 +283,10 @@ int main(int argc, char** argv) {
                     report.status = ExecutionStatus::Running;
                     report.reason = "next_segment=" + std::to_string(segment);
                 }
+                if (task_mode && report.status == ExecutionStatus::Arrived)
+                    pending_run = RunReply::Arrived;
+                if (task_mode && report.status == ExecutionStatus::Failed)
+                    pending_run = RunReply::Failed;
                 std::cout << "STATE " << static_cast<int>(report.status) << " "
                           << report.actual_tcp_m.transpose() << " " << report.reason << std::endl;
             } else

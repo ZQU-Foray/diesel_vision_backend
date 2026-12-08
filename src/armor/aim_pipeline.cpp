@@ -148,8 +148,12 @@ AimPipelineResult AimPipeline::process_observations(std::vector<Observation> obs
         const Eigen::Vector3d normal = (*q) * (handeye_.rotation * observation.normal_camera);
         if (!normal.allFinite() || std::hypot(normal.x(), normal.y()) < 1e-6)
             continue;
-        tracked_observations.push_back(
-            {world, std::atan2(normal.y(), normal.x()), observation.armor_id});
+        // Q-36：外来前端常给 armor_id=-1（未知板号），而 Tracker 把该字段当目标类别，
+        // -1 会被 valid() 整条拒掉（实测 300/300 帧 Lost）。未知时退回步兵先验，
+        // 待 Observation 增加独立的 target_type 字段后再按真实类别传。
+        const int target_type =
+            (observation.armor_id >= 0 && observation.armor_id <= 2) ? observation.armor_id : 1;
+        tracked_observations.push_back({world, std::atan2(normal.y(), normal.x()), target_type});
     }
     result.world_observation_count = static_cast<int>(tracked_observations.size());
     if (config_.backend == AimBackend::DirectPnP) {

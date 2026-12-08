@@ -15,7 +15,7 @@ motor_angle_mapping增加逆速度/加速度线性映射；不复用位置零位
 ```text
 .
 ├── include/diesel_vision_backend/
-│   ├── armor/   自瞄观测、融合、跟踪、EKF、预测、云台指令接口
+│   ├── armor/   自瞄观测、融合、跟踪、EKF、预测、云台指令接口、单轴 MPC 规划
 │   └── arm/     三自由度几何与相机到基座目标转换
 ├── src/
 │   ├── armor/   装甲板业务实现（当前融合/快照有装甲板假设）
@@ -44,3 +44,7 @@ motor_angle_mapping增加逆速度/加速度线性映射；不复用位置零位
 顶抓路线：`arm/route_plan`新增`plan_top_down_route`，准备段后强制水平与竖直两段TCP直线。
 yaw场景：`src/arm/motion_sim_bridge.cpp`从相机观测的基座目标位置生成底座yaw；沿用三段顶抓，不新增视觉依赖。
 同一仿真桥接受显式起始三几何角，供仓库外的多姿态测试；无相机/动力学依赖迁入业务库。
+`include/diesel_vision_backend/arm/task_controller.hpp`、`src/arm/task_controller.cpp`：机械臂功能内部的任务阶段纯决策，无设备写入或ROS依赖；`test/test_arm_task_controller.cpp`为正常/故障事件回归。
+# 2026-11-23 接入补充
+
+`src/arm/motion_sim_bridge.cpp`：TASK/FEEDBACK/SAMPLE仿真协议，将任务决策接入原有路线规划和监测。工作区外置仿真`simulation/mujoco/run_arm_task.py`提供正常/恢复/取消/回程受阻/过期反馈场景，`test_arm_task_motion.py`提供五项端到端测试；不把仿真源码放入业务仓。

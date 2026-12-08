@@ -16,6 +16,7 @@ add_library(${PROJECT_NAME} SHARED
     src/arm/observation.cpp
     src/arm/motion_pipeline.cpp
     src/arm/route_plan.cpp
+    src/arm/task_controller.cpp
     src/armor/filter_friendly.cpp
     src/armor/aimer.cpp
     src/armor/target.cpp
@@ -27,6 +28,7 @@ add_library(${PROJECT_NAME} SHARED
     src/armor/fusion.cpp
     src/armor/world_snapshot.cpp
     src/armor/native_control_loop.cpp
+    src/armor/mpc_planner.cpp
     src/armor/control_frame_adapter.cpp
 )
 
@@ -39,6 +41,10 @@ target_include_directories(${PROJECT_NAME} PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:include>
 )
+
+# MPC 驱动云台的台架探针：会真的动云台，只在显式运行时才动作。
+add_executable(gimbal_mpc_sweep tools/gimbal_mpc_sweep.cpp)
+target_link_libraries(gimbal_mpc_sweep PRIVATE ${PROJECT_NAME} diesel_platform::link)
 
 # 仿真计算桥，不创建真实设备；演示执行器由工作区MuJoCo脚本提供。
 add_executable(arm_motion_sim_bridge src/arm/motion_sim_bridge.cpp)
@@ -55,6 +61,8 @@ ament_export_targets(export_${PROJECT_NAME} HAS_LIBRARY_TARGET)
 
 if(BUILD_TESTING)
     find_package(ament_cmake_gtest REQUIRED)
+    ament_add_gtest(test_arm_task_controller test/test_arm_task_controller.cpp)
+    target_link_libraries(test_arm_task_controller ${PROJECT_NAME})
     ament_add_gtest(test_arm_motion_pipeline test/test_arm_motion_pipeline.cpp)
     target_link_libraries(test_arm_motion_pipeline ${PROJECT_NAME})
     add_executable(test_arm_geometry test/test_arm_geometry.cpp)
@@ -99,6 +107,9 @@ if(BUILD_TESTING)
 
     ament_add_gtest(test_world_aim_solver test/test_world_aim_solver.cpp)
     target_link_libraries(test_world_aim_solver ${PROJECT_NAME})
+
+    ament_add_gtest(test_mpc_planner test/test_mpc_planner.cpp)
+    target_link_libraries(test_mpc_planner ${PROJECT_NAME})
 
     ament_add_gtest(test_control_frame_adapter test/test_control_frame_adapter.cpp)
     target_link_libraries(test_control_frame_adapter ${PROJECT_NAME})
