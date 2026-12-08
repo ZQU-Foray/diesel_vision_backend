@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <limits>
 
 #include "diesel_vision_backend/armor/fusion.hpp"
 
@@ -105,6 +106,20 @@ TEST(Fusion, InvalidConfigDropsEverythingInsteadOfGuessing) {
     const FusionResult result = fuse_observations(input, 10.0, config);
     EXPECT_TRUE(result.observations.empty());
     EXPECT_EQ(result.dropped_invalid, 1);
+}
+
+TEST(Fusion, RejectsOutOfRangeConfidenceAsInvalid) {
+    const FusionConfig config;
+    const std::vector<Observation> input{
+        make(0, 0.0, 3.0, 10.0, ObservationSource::OwnCamera, TargetClass::Armor, 1.5),
+        make(1, 0.1, 3.0, 10.0, ObservationSource::OwnCamera, TargetClass::Armor, -0.1),
+        make(2, 0.2, 3.0, 10.0, ObservationSource::OwnCamera, TargetClass::Armor,
+             std::numeric_limits<double>::quiet_NaN()),
+        make(0, 0.0, 3.0, 10.0, ObservationSource::OwnCamera, TargetClass::Armor, 0.8)};
+    const FusionResult result = fuse_observations(input, 10.0, config);
+    ASSERT_EQ(result.observations.size(), 1U);
+    EXPECT_EQ(result.dropped_invalid, 3);
+    EXPECT_NEAR(result.observations.front().confidence, 0.8, 1e-9);
 }
 
 } // namespace diesel_vision_backend
