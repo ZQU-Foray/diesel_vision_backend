@@ -183,6 +183,10 @@ AimPipelineResult AimPipeline::process_observations(std::vector<Observation> obs
             result.reason = "tracker not confirmed or lost";
             return result;
         }
+        // 世界模型快照与「能否选到可瞄板」解耦：轨迹已确认就产出快照，供哨兵决策/导航使用；
+        // 选板失败（facing 门限）不应让决策丢失目标态势。未确认（Detecting/Lost）仍不暴露。
+        result.snapshot =
+            build_world_snapshot(*result.tracked, stamp, config_.tracker.max_missed_frames);
         const auto selection = select_aim_armor(*tracked.target, Eigen::Vector3d::Zero(),
                                                 config_.prediction_s, previous_selected_);
         if (!selection.valid()) {
