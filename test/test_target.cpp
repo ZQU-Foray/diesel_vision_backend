@@ -202,3 +202,54 @@ TEST(Target, 高机动配置不改变匀速预测位置但会更快接纳角速�
     fast.update(observed, 0, 0.4, 0.04);
     EXPECT_GT(fast.state().w, slow.state().w);
 }
+
+// ---- NIS 一致性检测（参考 SP25，恢复历史野值剔除）----
+namespace {
+Eigen::Matrix<double, 11, 1> nis_p0() {
+    Eigen::Matrix<double, 11, 1> d{{0.25}, {1.0},  {0.25}, {1.0},  {0.25}, {1.0},
+                                   {0.04}, {0.01}, {1e-6}, {1e-6}, {1e-6}};
+    return d;
+}
+} // namespace
+
+TEST(Target, NisRejectsFarOutlier) {
+    const Eigen::Vector3d center{5.0, 0.0, 0.5};
+    Target target(center, 0.0, kR, nis_p0(), kArmorNum);
+    const Eigen::Vector3d armor = true_armor_xyz(center, 0.0, 0);
+    for (int i = 0; i < 60; ++i) {
+        target.predict(kDt);
+        target.update(armor, 0);
+    }
+    target.predict(kDt);
+    const auto before = target.state().xyz;
+    target.update(armor + Eigen::Vector3d(3.0, 0.0, 0.0), 0); // 3m 野值，NIS 远超 7.815
+    const auto after = target.state().xyz;
+    EXPECT_NEAR((after - before).norm(), 0.0, 1e-9); // 野值被拒，状态不动
+}
+
+TEST(Target, NisDivergesAfterWindowOfOutliers) {
+    const Eigen::Vector3d center{5.0, 0.0, 0.5};
+    Target target(center, 0.0, kR, nis_p0(), kArmorNum);
+    const Eigen::Vector3d armor = true_armor_xyz(center, 0.0, 0);
+    for (int i = 0; i < 60; ++i) {
+        target.predict(kDt);
+        target.update(armor, 0);
+    }
+    EXPECT_FALSE(target.diverged());
+    for (int i = 0; i < 20; ++i) {
+        target.predict(kDt);
+        target.update(armor + Eigen::Vector3d(3.0, 0.0, 0.0), 0);
+    }
+    EXPECT_TRUE(target.diverged()); // 满窗野值 → 发散
+}
+
+TEST(Target, NisStaysConvergedForConsistentObs) {
+    const Eigen::Vector3d center{5.0, 0.0, 0.5};
+    Target target(center, 0.0, kR, nis_p0(), kArmorNum);
+    const Eigen::Vector3d armor = true_armor_xyz(center, 0.0, 0);
+    for (int i = 0; i < 60; ++i) {
+        target.predict(kDt);
+        target.update(armor, 0);
+    }
+    EXPECT_FALSE(target.diverged());
+}

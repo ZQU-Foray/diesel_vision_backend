@@ -114,7 +114,8 @@ struct AssociationDiagnostics {
         TimeGap,
         BearingGate,
         DepthGate,
-        RadiusOutOfRange
+        RadiusOutOfRange,
+        NisDiverged
     };
     Reason reason = Reason::None;
     int invalid_count = 0;

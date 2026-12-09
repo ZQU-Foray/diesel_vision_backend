@@ -3,6 +3,7 @@
 
 #include <Eigen/Dense>
 
+#include <array>
 #include <optional>
 
 namespace diesel_vision_backend {
@@ -90,6 +91,10 @@ class Target {
     /// @brief 根据当前整车状态预测一块装甲板的位置；与输入观测使用同一稳定坐标系
     Eigen::Vector3d predicted_armor_xyz(int armor_id) const;
 
+    /// @brief NIS 一致性发散判据（参考 SP25）：滑动窗口内野值比例 >= 0.4 判发散；
+    /// 窗口未填满前不判发散。供跟踪器据此重置目标。
+    bool diverged() const;
+
   private:
     int armor_num_;                   ///< 装甲板数量
     Eigen::Matrix<double, 11, 1> x_;  ///< 状态 固定尺寸 无堆分配
@@ -102,6 +107,13 @@ class Target {
     double plate_random_walk_ = 0.0; ///< r/l/h 随机游走强度 m²/s
     double acceleration_variance_ = 1.0;
     double angular_acceleration_variance_ = 1.0;
+
+    /// NIS 滑动窗口（固定容量，无堆分配）；true=该帧野值被拒。
+    static constexpr int kNisWindow = 20;
+    std::array<bool, kNisWindow> nis_failures_{};
+    int nis_count_ = 0;
+    int nis_index_ = 0;
+    void record_nis(bool failed);
 
     /// @brief 3x3 位置观测协方差：沿视线(r)与垂直视线(t)两个方向分开给
     Eigen::Matrix3d position_measurement_covariance(const Eigen::Vector3d& xyz_measured) const;

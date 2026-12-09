@@ -401,6 +401,13 @@ TrackerResult Tracker::step(const std::vector<ArmorTrackObservation>& observatio
             last_stamp_s_ = stamp_s;
             return result();
         }
+        // NIS 一致性发散（参考 SP25）：滑动窗口野值比例 >= 0.4 → EKF 发散，重置目标。
+        if (target_->diverged()) {
+            diagnostics_.reason = AssociationDiagnostics::Reason::NisDiverged;
+            reset();
+            last_stamp_s_ = stamp_s;
+            return result();
+        }
         if (state_ == TrackerState::Detecting) {
             ++detected_frames_;
             if (detected_frames_ >= config_.confirmation_frames)
