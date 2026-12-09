@@ -31,6 +31,8 @@ NativeControlLoop::~NativeControlLoop() {
 void NativeControlLoop::arm(bool enabled) {
     std::lock_guard<std::mutex> lock(mutex_);
     feedback_.armed = enabled;
+    // 控制安全闸随 arm 开关：dev 平台 Release 下 set_control_enabled 为空实现（恒安全关闭）。
+    link_.set_control_enabled(enabled);
     goal_.valid = false; // 重新开启也必须等待本次的新目标
 }
 void NativeControlLoop::submit(WorldAimResult goal, double stamp, double rate) {
