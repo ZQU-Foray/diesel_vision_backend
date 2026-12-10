@@ -105,6 +105,15 @@ JD所需系统联调与故障定位由这条闭环逐项产出日志/测试；RO
 消费前端逐帧 `Observation` 与队友共享目标，**不关心来源**。跟踪环是硬实时。
 检测识别、PnP 与相机调试归 `diesel_vision_frontend`，本仓不链接 OpenCV / ONNX Runtime。
 
+### Observation 接口约束（前端/队友须遵守）
+
+- `armor_id`：局部板号，合法域 **0..3**（4 板）；越界融合层拒收。
+- `target_type`：目标类别（0 哨兵 / 1 步兵 / 2 重装 / -1 未知），**与板号 armor_id 分离**。
+  未知/非法类别回落 **tracker 通用默认 profile**（`runtime_tracker_config` 的 radius/armor_count），
+  **非特指步兵几何**；类别先验差异（哨兵/重装半径板数）待 `init_profiles` 配置后生效。
+- `confidence`：须落在 **[0,1]**，越界/非有限按非法拒收。
+- 板号不得当类别用；类别缺失不假装是步兵。
+
 ---
 
 ## 快速开始
