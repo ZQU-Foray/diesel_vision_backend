@@ -1,6 +1,6 @@
 #include <gtest/gtest.h>
 
-#include "diesel_vision_backend/world_snapshot.hpp"
+#include "diesel_vision_backend/armor/world_snapshot.hpp"
 
 namespace diesel_vision_backend {
 namespace {
@@ -53,6 +53,17 @@ TEST(WorldSnapshot, ConfidenceCapsDetectingAndZeroesLost) {
     EXPECT_DOUBLE_EQ(track_confidence(TrackerState::Detecting, 0, 8), 0.5);
     EXPECT_DOUBLE_EQ(track_confidence(TrackerState::Tracking, 0, 8), 1.0);
     EXPECT_DOUBLE_EQ(track_confidence(TrackerState::Tracking, 8, 8), 0.0);
+}
+
+TEST(WorldSnapshot, CarriesArmorColorForIff) {
+    auto result = tracked_result(TrackerState::Tracking, 0);
+    result.armor_color = ArmorColor::Red;
+    const auto snapshot = build_world_snapshot(result, 5.0, 8);
+    ASSERT_TRUE(snapshot.valid);
+    EXPECT_EQ(snapshot.tracks.front().armor_color, ArmorColor::Red);
+    result.armor_color = ArmorColor::Unknown;
+    const auto s2 = build_world_snapshot(result, 5.0, 8);
+    EXPECT_EQ(s2.tracks.front().armor_color, ArmorColor::Unknown); // 不可靠不确认敌我
 }
 
 } // namespace diesel_vision_backend

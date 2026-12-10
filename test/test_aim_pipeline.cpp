@@ -1,4 +1,4 @@
-#include "diesel_vision_backend/aim_pipeline.hpp"
+#include "diesel_vision_backend/armor/aim_pipeline.hpp"
 #include <gtest/gtest.h>
 
 using namespace diesel_vision_backend;
@@ -77,7 +77,7 @@ TEST(AimPipeline, AmbiguousOrientationRejectedForTrackerButPositionUsableInDirec
 TEST(AimPipeline, RejectsIllegalPlateAndGeometry) {
     auto v = frame();
     const double t = 10.;
-    v[0].armor_id = 3;
+    v[0].armor_id = 4; // 4 板合法域 0..3，4 为非法
     AimPipelineConfig c;
     c.backend = AimBackend::DirectPnP;
     AimPipeline p(handeye(), c);

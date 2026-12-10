@@ -1,4 +1,4 @@
-#include "diesel_vision_backend/world_snapshot.hpp"
+#include "diesel_vision_backend/armor/world_snapshot.hpp"
 
 #include <algorithm>
 
@@ -6,12 +6,9 @@ namespace diesel_vision_backend {
 namespace {
 
 int missed_frames_of(const TrackerResult& result) {
-    // Tracker 没有直接暴露丢帧计数，用状态与诊断推断：TempLost 视为已丢帧。
-    // I7 不改 Tracker 内部状态机，只按契约把「是否纯预测」反映到置信度上。
-    if (result.state == TrackerState::TempLost || result.predicted_only) {
-        return 1;
-    }
-    return 0;
+    // P2-6：用 tracker 真实连续丢帧计数（线性衰减可达）；纯预测帧至少算 1 次未命中，
+    // 避免「刚丢一帧的预测」被当成满置信度锁定。
+    return std::max(result.missed_frames, result.predicted_only ? 1 : 0);
 }
 
 } // namespace
@@ -46,6 +43,7 @@ WorldSnapshotData build_world_snapshot(const TrackerResult& result, double stamp
     track.velocity_world = target.vxyz;
     track.confidence = track_confidence(result.state, missed_frames_of(result), max_missed_frames);
     track.state = static_cast<int>(result.state);
+    track.armor_color = result.armor_color;
     snapshot.tracks.push_back(track);
     snapshot.valid = true;
     return snapshot;

@@ -1,4 +1,4 @@
-#include "diesel_vision_backend/fusion.hpp"
+#include "diesel_vision_backend/armor/fusion.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -43,9 +43,13 @@ FusionResult fuse_observations(const std::vector<Observation>& observations, dou
             ++result.dropped_class;
             continue;
         }
-        if (observation.armor_id < 0 || observation.armor_id > 2 ||
+        // 置信度必须落在 [0,1]（契约口径）；非有限或越界按非法拒绝，
+        // 不让脏置信度参与“取更优”比较（审计 X-6：fusion 缺范围检查）。
+        if (observation.armor_id < 0 || observation.armor_id > 3 ||
             !finite3(observation.xyz_camera) || observation.xyz_camera.z() <= 0.0 ||
-            (observation.normal_valid && !finite3(observation.normal_camera))) {
+            (observation.normal_valid && !finite3(observation.normal_camera)) ||
+            !std::isfinite(observation.confidence) || observation.confidence < 0.0 ||
+            observation.confidence > 1.0) {
             ++result.dropped_invalid;
             continue;
         }
