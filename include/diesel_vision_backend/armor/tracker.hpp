@@ -6,6 +6,7 @@
 #include <optional>
 #include <vector>
 
+#include "diesel_vision_backend/armor/observation.hpp"
 #include "diesel_vision_backend/armor/target.hpp"
 
 namespace diesel_vision_backend {
@@ -15,6 +16,7 @@ struct ArmorTrackObservation {
     Eigen::Vector3d xyz;
     double yaw;
     int robot_id; ///< 目标类别：-1 无目标，0 哨兵，1 步兵，2 重装；不是具体机器人编号
+    ArmorColor color = ArmorColor::Unknown; ///< 灯色（前端传入），Unknown 不确认敌我
 };
 
 enum class AssociationStrategy { ForayGated, SpNearestThree, AngularScored };
@@ -142,7 +144,8 @@ struct TrackerResult {
     int associated_observation_index = -1; ///< 本帧输入列表中的下标，未关联时为 -1
     /// true 表示本帧没有实测关联，target 是纯预测。调用方可以据此显示"预测"而不是"锁定"。
     bool predicted_only = false;
-    int missed_frames = 0;              ///< 连续未命中帧数（供置信度衰减）
+    int missed_frames = 0;                        ///< 连续未命中帧数（供置信度衰减）
+    ArmorColor armor_color = ArmorColor::Unknown; ///< 最近关联观测的灯色
     AssociationDiagnostics diagnostics; ///< 仅供离线排障，不可直接作为控制可信度
 };
 
@@ -177,6 +180,7 @@ class Tracker {
     int detected_frames_ = 0;
     int missed_frames_ = 0;
     int last_armor_id_ = -1;
+    ArmorColor last_color_ = ArmorColor::Unknown;
     int updates_since_init_ = 0; ///< 建轨/重建后成功更新次数，用于门限放宽
     AssociationDiagnostics diagnostics_;
 };

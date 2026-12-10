@@ -61,6 +61,7 @@ void Tracker::reset() {
     detected_frames_ = 0;
     missed_frames_ = 0;
     last_armor_id_ = -1;
+    last_color_ = ArmorColor::Unknown;
     updates_since_init_ = 0;
 }
 
@@ -94,6 +95,7 @@ TrackerResult Tracker::result(int associated_armor_id, int associated_observatio
     // 有估计但本帧没有实测关联：目标只是预测，调用方必须能区分
     output.predicted_only = target_.has_value() && associated_observation_index < 0;
     output.missed_frames = missed_frames_;
+    output.armor_color = last_color_;
     if (target_)
         output.target = target_->state();
     output.diagnostics = diagnostics_;
@@ -391,6 +393,7 @@ TrackerResult Tracker::step(const std::vector<ArmorTrackObservation>& observatio
         diagnostics_.secondary_center_correction_m =
             (target_->state().xyz - center_before_secondary).norm();
         last_armor_id_ = best_id;
+        last_color_ = best->color;
         ++updates_since_init_;
         missed_frames_ = 0;
         // 健康判据：半径被错误观测拖出合理区间时，轨迹已经不可用。

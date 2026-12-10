@@ -155,8 +155,8 @@ AimPipelineResult AimPipeline::process_observations(std::vector<Observation> obs
         if (!normal.allFinite() || std::hypot(normal.x(), normal.y()) < 1e-6)
             continue;
         // Q-36：板号与目标类别分离；类别缺省按步兵先验，避免整条观测被 valid() 拒掉。
-        tracked_observations.push_back(
-            {world, std::atan2(normal.y(), normal.x()), resolve_target_type(observation)});
+        tracked_observations.push_back({world, std::atan2(normal.y(), normal.x()),
+                                        resolve_target_type(observation), observation.armor_color});
     }
     result.world_observation_count = static_cast<int>(tracked_observations.size());
     if (config_.backend == AimBackend::DirectPnP) {

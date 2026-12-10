@@ -15,6 +15,7 @@ struct SnapshotTrack {
     Eigen::Vector3d velocity_world = Eigen::Vector3d::Zero(); ///< 世界系速度，米每秒
     double confidence = 0.0;                                  ///< 轨迹置信度 0..1
     int state = 0; ///< 0 Lost / 1 Detecting / 2 Tracking / 3 TempLost，与 TrackState 数值一致
+    ArmorColor armor_color = ArmorColor::Unknown; ///< 灯色（供下游敌我判定）；Unknown 不确认敌我
 };
 
 /// 世界模型快照。决策层与自瞄共用同一份，避免两处各猜一套目标状态。

@@ -43,6 +43,7 @@ WorldSnapshotData build_world_snapshot(const TrackerResult& result, double stamp
     track.velocity_world = target.vxyz;
     track.confidence = track_confidence(result.state, missed_frames_of(result), max_missed_frames);
     track.state = static_cast<int>(result.state);
+    track.armor_color = result.armor_color;
     snapshot.tracks.push_back(track);
     snapshot.valid = true;
     return snapshot;
