@@ -22,6 +22,7 @@ add_library(${PROJECT_NAME} SHARED
     src/armor/world_snapshot.cpp
     src/armor/native_control_loop.cpp
     src/armor/control_frame_adapter.cpp
+    src/armor/mpc_planner.cpp
 )
 
 target_link_libraries(${PROJECT_NAME} PUBLIC
@@ -42,6 +43,10 @@ install(TARGETS ${PROJECT_NAME}
 )
 install(DIRECTORY include/ DESTINATION include)
 ament_export_targets(export_${PROJECT_NAME} HAS_LIBRARY_TARGET)
+
+# MPC 驱动云台的台架探针：会真的动云台，只在显式运行时才动作。
+add_executable(gimbal_mpc_sweep tools/gimbal_mpc_sweep.cpp)
+target_link_libraries(gimbal_mpc_sweep PRIVATE ${PROJECT_NAME} diesel_platform::link)
 
 if(BUILD_TESTING)
     find_package(ament_cmake_gtest REQUIRED)
@@ -84,6 +89,8 @@ if(BUILD_TESTING)
 
     ament_add_gtest(test_control_frame_adapter test/test_control_frame_adapter.cpp)
     target_link_libraries(test_control_frame_adapter ${PROJECT_NAME})
+    ament_add_gtest(test_mpc_planner test/test_mpc_planner.cpp)
+    target_link_libraries(test_mpc_planner ${PROJECT_NAME})
 endif()
 
 ament_export_dependencies(Eigen3 diesel_platform_core)
