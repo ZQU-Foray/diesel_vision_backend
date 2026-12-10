@@ -93,6 +93,7 @@ TrackerResult Tracker::result(int associated_armor_id, int associated_observatio
         state_, std::nullopt, associated_armor_id, associated_observation_index, false, {}};
     // 有估计但本帧没有实测关联：目标只是预测，调用方必须能区分
     output.predicted_only = target_.has_value() && associated_observation_index < 0;
+    output.missed_frames = missed_frames_;
     if (target_)
         output.target = target_->state();
     output.diagnostics = diagnostics_;

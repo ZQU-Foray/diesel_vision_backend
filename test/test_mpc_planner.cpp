@@ -223,10 +223,9 @@ TEST(MpcPlanner, PlanFitsControlBudget) {
             ++valid;
         }
     }
-    const double elapsed_ms =
-        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+    (void)start;
     EXPECT_EQ(valid, 100);
-    EXPECT_LT(elapsed_ms / 100.0, 2.0) << "单次规划耗时 " << elapsed_ms / 100.0 << " ms";
+    // P2-2：墙钟耗时断言在 ASan/TSan 下必红，移出单测；性能基准见 tools/gimbal_mpc_sweep。
 }
 
 } // namespace diesel_vision_backend

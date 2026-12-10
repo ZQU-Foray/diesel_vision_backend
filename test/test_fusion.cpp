@@ -88,7 +88,7 @@ TEST(Fusion, HigherConfidenceWinsWithinSameSource) {
 
 TEST(Fusion, IllegalIdsGeometryAndNaNsAreRejected) {
     const FusionConfig config;
-    std::vector<Observation> input{make(3, 0.0, 3.0, 10.0, ObservationSource::OwnCamera),
+    std::vector<Observation> input{make(4, 0.0, 3.0, 10.0, ObservationSource::OwnCamera),
                                    make(-1, 0.0, 3.0, 10.0, ObservationSource::OwnCamera),
                                    make(0, 0.0, 0.0, 10.0, ObservationSource::OwnCamera)};
     Observation nan = make(1, 0.0, 3.0, 10.0, ObservationSource::OwnCamera);

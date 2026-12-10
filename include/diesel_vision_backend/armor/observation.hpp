@@ -30,7 +30,7 @@ struct Observation {
     ObservationSource source = ObservationSource::OwnCamera; ///< 自车相机或友军共享
     Eigen::Vector3d xyz_camera = Eigen::Vector3d::Zero();    ///< 相机系平移，米
     Eigen::Vector3d normal_camera = Eigen::Vector3d::Zero(); ///< 相机系板面法向
-    int armor_id = -1;               ///< 局部板号 0..2，超出范围视为非法
+    int armor_id = -1;               ///< 局部板号 0..3（4 板），超出范围视为非法
     bool normal_valid = false;       ///< PnP 多解或退化时法向不可用，只保留位置
     double reprojection_error = 0.0; ///< 前端重投影误差，像素
     double confidence = 0.0;         ///< 检测置信度 0..1

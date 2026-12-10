@@ -142,6 +142,7 @@ struct TrackerResult {
     int associated_observation_index = -1; ///< 本帧输入列表中的下标，未关联时为 -1
     /// true 表示本帧没有实测关联，target 是纯预测。调用方可以据此显示"预测"而不是"锁定"。
     bool predicted_only = false;
+    int missed_frames = 0;              ///< 连续未命中帧数（供置信度衰减）
     AssociationDiagnostics diagnostics; ///< 仅供离线排障，不可直接作为控制可信度
 };
 

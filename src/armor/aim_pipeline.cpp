@@ -49,7 +49,7 @@ std::optional<Eigen::Quaterniond> interpolate_attitude(const std::vector<Attitud
 int resolve_target_type(const Observation& observation) {
     if (observation.target_type >= 0 && observation.target_type <= 2)
         return observation.target_type;
-    return 1; // 未知类别按步兵先验，避免把板号当类别
+    return 1; // 未知类别回落通用默认（tracker fallback profile，非特指步兵几何）；不用板号当类别
 }
 
 TrackerConfig runtime_tracker_config(double radius, double gate) {
@@ -172,11 +172,13 @@ AimPipelineResult AimPipeline::process_observations(std::vector<Observation> obs
         const auto& tracked = *result.tracked;
         if (!tracked.predicted_only && tracked.associated_observation_index >= 0)
             last_associated_s_ = stamp;
-        const double hold_s = config_.predicted_hold_s > 0.0
-                                  ? config_.predicted_hold_s
-                                  : 0.02 * static_cast<double>(config_.tracker.max_missed_frames);
-        const bool short_lost = tracked.state == TrackerState::TempLost &&
-                                last_associated_s_ >= 0 && stamp - last_associated_s_ <= hold_s;
+        // P2-1：TempLost 即「仍在丢帧容忍区」的状态信号（tracker 按 max_missed_frames 维护），
+        // 直接按状态放行，不写死 0.02s/帧（那只在 50Hz 成立，会卡死帧率）。
+        // predicted_hold_s>0 时才额外加显式墙钟上限（默认<=0 不限制）。
+        const bool short_lost =
+            tracked.state == TrackerState::TempLost &&
+            (config_.predicted_hold_s <= 0.0 ||
+             (last_associated_s_ >= 0 && stamp - last_associated_s_ <= config_.predicted_hold_s));
         if (!tracked.target || (tracked.state != TrackerState::Tracking && !short_lost)) {
             if (tracked.state == TrackerState::Lost)
                 previous_selected_ = -1;
@@ -204,9 +206,7 @@ AimPipelineResult AimPipeline::process_observations(std::vector<Observation> obs
         if (result.valid)
             previous_selected_ = selection.armor_id;
     }
-    if (result.tracked.has_value())
-        result.snapshot =
-            build_world_snapshot(*result.tracked, stamp, config_.tracker.max_missed_frames);
+    // P2-3：快照已在 tracker 分支构建（选板失败也产出），此处不再重复计算。
     if (!result.valid || std::abs(result.angles.pitch_rad) >= 70. * M_PI / 180.) {
         result.valid = false;
         result.reason = "invalid aim direction";
