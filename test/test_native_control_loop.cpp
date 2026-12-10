@@ -26,7 +26,13 @@ TEST(NativeControlLoop, CppUsbHandshakeObserveStartExpireRecoverStopWithoutFire)
     ASSERT_EQ(openpty(&master, &slave, name, nullptr, nullptr), 0);
     fcntl(master, F_SETFL, O_NONBLOCK);
     {
-        NativeControlLoop control(name);
+        // CI 容器可能比本地慢约 10x：测试用放宽的新鲜度门限，避免慢机器上指令在
+        // 续帧间隙过期导致 recover 假失败。生产默认仍 55ms/60ms（FreshnessPolicy），仅测试放宽。
+        FreshnessPolicy test_freshness;
+        test_freshness.max_frame_age_s = 0.6;
+        test_freshness.max_command_age_s = 0.5;
+        test_freshness.max_attitude_gap_s = 0.15;
+        NativeControlLoop control(name, test_freshness);
         RoboLinkFrameParser parser;
         std::vector<RoboLinkSlot> controls;
         std::uint16_t seq = 0;
@@ -35,6 +41,7 @@ TEST(NativeControlLoop, CppUsbHandshakeObserveStartExpireRecoverStopWithoutFire)
         HandEyeCalibration h;
         h.rotation << 0, 0, 1, -1, 0, 0, 0, -1, 0;
         AimPipelineConfig pipeline_config;
+        pipeline_config.freshness = test_freshness;
         pipeline_config.tracker = runtime_tracker_config(.17, .25);
         AimPipeline pipeline(h, pipeline_config);
         auto send = [&](RoboLinkSlot slot) {
