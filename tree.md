@@ -3,6 +3,12 @@
 2026-11-21：motion_pipeline增加固定TCP朝向的直线轨迹模式及J/曲率导数；route_plan可要求末段直线。
 motor_angle_mapping增加逆速度/加速度线性映射；不复用位置零位。无新增依赖或真实设备入口。
 
+`src/armor/fusion.cpp` 接收前端未知局部板号 `-1` 并分别保留观测；
+`src/armor/tracker.cpp` 后续按几何关联板号。契约见 `armor/observation.hpp`。
+
+
+## 目录结构
+
 2026-11-21：`arm/route_plan.hpp`及`src/arm/route_plan.cpp`组合有限经过点候选，每段用motion_pipeline验证。
 仿真桥处理分段到位转换、相机测量适配；不反向链接前端或OpenCV。
 

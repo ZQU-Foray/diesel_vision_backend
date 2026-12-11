@@ -89,7 +89,7 @@ TEST(Fusion, HigherConfidenceWinsWithinSameSource) {
 TEST(Fusion, IllegalIdsGeometryAndNaNsAreRejected) {
     const FusionConfig config;
     std::vector<Observation> input{make(4, 0.0, 3.0, 10.0, ObservationSource::OwnCamera),
-                                   make(-1, 0.0, 3.0, 10.0, ObservationSource::OwnCamera),
+                                   make(-2, 0.0, 3.0, 10.0, ObservationSource::OwnCamera),
                                    make(0, 0.0, 0.0, 10.0, ObservationSource::OwnCamera)};
     Observation nan = make(1, 0.0, 3.0, 10.0, ObservationSource::OwnCamera);
     nan.xyz_camera.x() = std::nan("");
@@ -97,6 +97,16 @@ TEST(Fusion, IllegalIdsGeometryAndNaNsAreRejected) {
     const FusionResult result = fuse_observations(input, 10.0, config);
     EXPECT_TRUE(result.observations.empty());
     EXPECT_EQ(result.dropped_invalid, 4);
+}
+
+TEST(Fusion, KeepsUnknownPlateIdsSeparateForTrackerAssociation) {
+    const FusionConfig config;
+    const std::vector<Observation> input{make(-1, 0.0, 3.0, 10.0, ObservationSource::OwnCamera),
+                                         make(-1, 0.01, 3.0, 10.0, ObservationSource::OwnCamera)};
+    const FusionResult result = fuse_observations(input, 10.0, config);
+    ASSERT_EQ(result.observations.size(), 2U);
+    EXPECT_EQ(result.merged, 0);
+    EXPECT_EQ(result.dropped_invalid, 0);
 }
 
 TEST(Fusion, InvalidConfigDropsEverythingInsteadOfGuessing) {
