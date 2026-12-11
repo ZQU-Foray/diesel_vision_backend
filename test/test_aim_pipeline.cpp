@@ -89,6 +89,17 @@ TEST(AimPipeline, RejectsIllegalPlateAndGeometry) {
     v[0].reprojection_error = 3.5;
     EXPECT_FALSE(p.process_observations(v, t + 2., t + 2.02, history(t + 2.)).valid);
 }
+
+TEST(AimPipeline, AcceptsUnknownPlateIdWithoutInventingOne) {
+    auto observations = frame();
+    observations.front().armor_id = -1;
+    AimPipelineConfig config;
+    config.backend = AimBackend::DirectPnP;
+    AimPipeline pipeline(handeye(), config);
+    const auto result = pipeline.process_observations(observations, 10.0, 10.02, history(10.0));
+    EXPECT_EQ(result.fused_count, 1);
+    EXPECT_TRUE(result.valid);
+}
 TEST(AimPipeline, FusesDuplicateSourceObservationsBeforeTracking) {
     AimPipeline p(handeye(), AimPipelineConfig{});
     p.configure([] {
