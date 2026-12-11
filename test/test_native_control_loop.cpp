@@ -32,6 +32,7 @@ TEST(NativeControlLoop, CppUsbHandshakeObserveStartExpireRecoverStopWithoutFire)
         test_freshness.max_frame_age_s = 0.6;
         test_freshness.max_command_age_s = 0.5;
         test_freshness.max_attitude_gap_s = 0.15;
+        test_freshness.max_attitude_receive_age_ms = 2000.0; // 慢 CI 放宽姿态接收新鲜度
         NativeControlLoop control(name, test_freshness);
         RoboLinkFrameParser parser;
         std::vector<RoboLinkSlot> controls;

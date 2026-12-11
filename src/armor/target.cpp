@@ -163,7 +163,7 @@ void Target::update(const Eigen::Vector3d& xyz_measured, int armor_id) {
         h_jacobian(x_, armor_id); // 敏感度矩阵 状态改变一点 预测位置会变化多少
     const Eigen::Vector3d residual = xyz_measured - xyz_predicted; // 观测减去预测
     const Eigen::Matrix<double, 3, 3> R =
-        position_measurement_covariance(xyz_measured); // 观测噪声 重投影误差
+        position_measurement_covariance(xyz_measured);                // 观测噪声 重投影误差
     const Eigen::Matrix<double, 3, 3> S = H * P_ * H.transpose() + R; // 新息协方差
     const double nis = residual.transpose() * S.inverse() * residual; // 马氏距离 NIS
     if (!std::isfinite(nis) || nis > kNisThreshold3) {

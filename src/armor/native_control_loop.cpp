@@ -103,9 +103,10 @@ void NativeControlLoop::run() {
                 const auto& a = attitude->attitude;
                 Eigen::Quaterniond q(a.quaternion_wxyz[0], a.quaternion_wxyz[1],
                                      a.quaternion_wxyz[2], a.quaternion_wxyz[3]);
-                pose_ready = a.attitude_valid && a.imu_state == 1 && q.coeffs().allFinite() &&
-                             std::abs(q.norm() - 1.) < .002 && ms >= attitude->received_at_ms &&
-                             ms - attitude->received_at_ms <= 100;
+                pose_ready =
+                    a.attitude_valid && a.imu_state == 1 && q.coeffs().allFinite() &&
+                    std::abs(q.norm() - 1.) < .002 && ms >= attitude->received_at_ms &&
+                    ms - attitude->received_at_ms <= freshness_.max_attitude_receive_age_ms;
                 if (pose_ready) {
                     q.normalize();
                     if (!last_sample || *last_sample != a.sample_time_us) {

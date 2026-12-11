@@ -25,6 +25,9 @@ struct FreshnessPolicy {
     /// 库默认 0 不替调用方假设已对齐；实测最优 +8ms 由运行入口注入（见 098）
     /// 这不是硬件常数 换会话/换设备必须重新确认 允许范围 ±0.1s
     double attitude_time_offset_s = 0.0;
+    /// E 姿态接收新鲜度：最新姿态距收到的毫秒数上限（硬实时默认 100ms）。
+    /// 测试/慢环境可放宽，生产默认不变。
+    double max_attitude_receive_age_ms = 100.0;
 };
 
 /// 姿态偏移的允许范围 超出视为配置错误
