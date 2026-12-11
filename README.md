@@ -11,6 +11,16 @@
 消费前端逐帧 `Observation` 与队友共享目标，**不关心来源**。跟踪环是硬实时。
 检测识别、PnP 与相机调试归 `diesel_vision_frontend`，本仓不链接 OpenCV / ONNX Runtime。
 
+### Observation 接口约束（前端/队友须遵守）
+
+- `armor_id`：**-1 未知**（单模型不识板号）/ **0..3** 已关联局部板号；其他值非法。融合层保留 -1 观测、不按 -1 合并不同目标，跟踪器按几何关联板号。
+- `target_type`：目标类别（0 哨兵 / 1 步兵 / 2 重装 / -1 未知），**与板号 armor_id 分离**。
+  未知/非法类别回落 **tracker 通用默认 profile**（`runtime_tracker_config` 的 radius/armor_count），
+  **非特指步兵几何**；类别先验差异（哨兵/重装半径板数）待 `init_profiles` 配置后生效。
+- `armor_color`：灯色（0 蓝 / 1 红 / 2 Unknown），前端传入；**Unknown 不确认敌我**。
+- `confidence`：须落在 **[0,1]**，越界/非有限按非法拒收。
+- 板号不得当类别用；类别缺失不假装是步兵。
+
 ---
 
 ## 快速开始
