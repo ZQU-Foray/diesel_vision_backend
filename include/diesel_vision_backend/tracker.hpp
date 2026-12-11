@@ -44,7 +44,7 @@ struct TrackerConfig {
     // 再收到 0.7（此时才真正换来"不串板"的收益）。
     double association_yaw_gate_rad = 1.2; ///< 约 69°；收到 0.7 前请先看模拟器 A/B 数据
     double adjacent_switch_margin_m = 0.0; ///< 两候选距离近似打平时优先相邻板；0 表示关闭
-    double yaw_variance_rad2 = 0.04; ///< PnP 朝向噪声方差，默认 0.2 rad 标准差；实测后调整
+    double yaw_variance_rad2 = 0.04;       ///< PnP 朝向噪声方差，默认 0.2 rad 标准差；实测后调整
     int confirmation_frames = 3;
     int max_missed_frames = 8;
     double max_frame_gap_s = 0.25; ///< 前端 30–60 fps，超过 250 ms 视为断流
@@ -62,8 +62,8 @@ struct TrackerConfig {
     /// 位置观测噪声的分方向模型（单目 PnP 深度比横向糊得多）。
     /// sensor_origin_world 为空、或两个 sigma 非正时，退回各向同性 R，即旧行为。
     std::optional<Eigen::Vector3d> sensor_origin_world; ///< 相机/云台原点，稳定坐标系
-    double sigma_lateral_m = 0.0;   ///< 横向标准差；约 距离×像素噪声/焦距
-    double sigma_range_coeff = 0.0; ///< 深度标准差系数：sigma = coeff × 距离²
+    double sigma_lateral_m = 0.0;                       ///< 横向标准差；约 距离×像素噪声/焦距
+    double sigma_range_coeff = 0.0;                     ///< 深度标准差系数：sigma = coeff × 距离²
 
     /// r/l/h 的随机游走强度 (m²/s)。0 表示三者完全冻结（旧行为）；
     /// 非零后半径/高低差在标定不准时仍有机会收敛。
@@ -121,15 +121,15 @@ struct AssociationDiagnostics {
     int robot_id_mismatch_count = 0;
     int yaw_gate_count = 0;
     int distance_gate_count = 0;
-    int bearing_gate_count = 0; ///< 方位角门限拒绝数（仅分方向门限启用时统计）
-    int depth_gate_count = 0;   ///< 深度门限拒绝数
+    int bearing_gate_count = 0;     ///< 方位角门限拒绝数（仅分方向门限启用时统计）
+    int depth_gate_count = 0;       ///< 深度门限拒绝数
     int secondary_update_count = 0; ///< 本帧额外参与更新的板数（不含主关联板）
-    bool height_seeded = false; ///< 初始化时是否用同帧异奇偶板直接解出高低差
+    bool height_seeded = false;     ///< 初始化时是否用同帧异奇偶板直接解出高低差
     double nearest_distance_m = -1.0;
     double nearest_yaw_error_rad = -1.0;
     double nearest_bearing_error_rad = -1.0; ///< 分方向门限启用时才有意义
     double dt_s = 0.0;
-    double primary_position_residual_m = -1.0; ///< 主板更新前，观测与预测板中心的距离
+    double primary_position_residual_m = -1.0;  ///< 主板更新前，观测与预测板中心的距离
     double primary_center_correction_m = 0.0;   ///< 主板 EKF 更新造成的车心位移
     double secondary_center_correction_m = 0.0; ///< 同帧其余板更新造成的车心总位移
 };

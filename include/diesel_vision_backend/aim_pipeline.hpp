@@ -44,7 +44,7 @@ struct AimPipelineConfig {
     AimBackend backend = AimBackend::TrackerEkf;
     double prediction_s = 0.0; // 显式实验提前量 不暗中添加未知延迟或飞行时间
     FreshnessPolicy freshness; // 时间新鲜度门限 与 NativeControlLoop 共用同一份
-    FusionConfig fusion; // 多源观测融合参数（来源优先级、过期门限、同板合并）
+    FusionConfig fusion;       // 多源观测融合参数（来源优先级、过期门限、同板合并）
 };
 
 /// 当前台架的实验Tracker配置 由装配入口注入实测半径与关联门
@@ -54,7 +54,7 @@ struct AimPipelineResult {
     bool valid = false;
     std::string reason;
     StaleReason stale = StaleReason::None; ///< 时间门限的拒绝原因 供回放统计
-    double attitude_stamp_s = 0.0; ///< 实际查姿态用的时刻 便于核对偏移是否生效
+    double attitude_stamp_s = 0.0;         ///< 实际查姿态用的时刻 便于核对偏移是否生效
     double frame_stamp_s = 0.0;
     WorldAimResult angles;
     std::optional<TrackerResult> tracked;
