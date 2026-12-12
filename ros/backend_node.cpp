@@ -7,8 +7,13 @@
 //  X-2 时间戳：WorldSnapshot.stamp 用绝对时间（ROS time），不再用后端单调秒。
 //      做法：管线 now 与观测 stamp 都用绝对 ROS
 //      时间，新鲜度差值仍正确，输出即绝对时间。
-//  X-6 id/class：TrackedTarget.id 暂由壳单调分配、target_class 暂填 Armor；
-//      后端 SnapshotTrack 尚未提供稳定轨号/类别，待后端补齐后改为透传。
+//  X-6 id/class：TrackedTarget.id 由壳按「单目标固定 id」分配（仓内唯一、
+//      单调递增、0–254 循环、255 保留）；target_class 单目标均为 Armor。
+//      后端 SnapshotTrack 尚未提供稳定轨号/类别，补齐后改为透传。
+//  X-7 兵种：Observation.msg 无 target_type 字段，后端壳不再拿类别冒充兵种，
+//      一律填 -1（未知），待 interfaces 补字段。
+//  X-8 missed_frames：透传跟踪器连续未命中帧数（无 tracked 时填 0）；
+//      age_s 核心未提供，暂填 0（TODO）。
 //  X-5 IFF：契约尚无 enemy_confirmed 字段，敌我确认暂缺，待 interfaces
 //  冻结补字段。 姿态：实车应订阅 IMU
 //  做图像—姿态时间对齐；壳暂用单位四元数（云台固定假设）。
@@ -23,6 +28,7 @@
 #include "diesel_interfaces/msg/world_snapshot.hpp"
 
 #include <Eigen/Geometry>
+#include <cstdint>
 #include <memory>
 #include <vector>
 
@@ -118,7 +124,9 @@ class VisionBackendNode : public rclcpp::Node {
             b.target_class = static_cast<be::TargetClass>(o.target_class);
             b.source = static_cast<be::ObservationSource>(o.source);
             b.armor_id = o.armor_id;
-            b.target_type = o.target_class; // 壳暂以类别代兵种；前端兵种字段待契约细化
+            // 协议 Observation.msg 暂无兵种字段（无 target_type），不得拿类别冒充；
+            // 契约补字段前一律填 -1（未知）。TODO(interfaces): 补兵种字段后改为透传。
+            b.target_type = -1;
             b.xyz_camera = Eigen::Vector3d(o.xyz_camera[0], o.xyz_camera[1], o.xyz_camera[2]);
             b.normal_camera =
                 Eigen::Vector3d(o.normal_camera[0], o.normal_camera[1], o.normal_camera[2]);
@@ -182,24 +190,47 @@ class VisionBackendNode : public rclcpp::Node {
         msg::WorldSnapshot w;
         w.stamp = m.stamp;  // 绝对时间透传（X-2）
         w.frame_id = "map"; // REP-105 世界系；装配根可 remap
-        uint8_t id = 0;
+        // 轨号契约：仓内唯一且单调递增，0–254 循环使用，255 保留表示无效。
+        // 跟踪器（SnapshotTrack）暂未提供稳定 id，本壳按「单目标固定 id」实现：
+        // 轨迹首次出现分配一个新号并整条轨迹复用；轨迹消失后再次出现视为新轨迹，
+        // 换下一个号。TODO(backend): SnapshotTrack 带稳定 id 后改为透传。
+        uint8_t track_id = 0;
+        if (result.snapshot.tracks.empty()) {
+            track_active_ = false;
+        } else {
+            if (!track_active_) {
+                track_active_ = true;
+                current_track_id_ = next_track_id_;
+                next_track_id_ = static_cast<uint8_t>((next_track_id_ + 1U) % 255U);
+            }
+            track_id = current_track_id_;
+        }
+        // 单目标跟踪每帧至多 1 条轨迹，missed_frames 取跟踪器口径；无 tracked 时填 0。
+        const uint16_t missed_frames = result.tracked.has_value()
+                                           ? static_cast<uint16_t>(result.tracked->missed_frames)
+                                           : static_cast<uint16_t>(0);
         for (const auto& t : result.snapshot.tracks) {
             msg::TrackedTarget tt;
-            tt.id = id++;        //  provisional：壳单调分配轨号，待后端提供稳定 id
-            tt.target_class = 0; // provisional：Armor，待后端 SnapshotTrack 带类别
+            tt.id = track_id;    // 单目标固定 id（多目标需按轨迹映射，TODO）
+            tt.target_class = 0; // 单目标均为 Armor
             tt.xyz_world = {float(t.xyz_world.x()), float(t.xyz_world.y()), float(t.xyz_world.z())};
             tt.velocity_world = {float(t.velocity_world.x()), float(t.velocity_world.y()),
                                  float(t.velocity_world.z())};
             tt.armor_id = t.armor_id;
             tt.confidence = float(t.confidence);
-            tt.age_s = 0.0F;      // provisional：待后端提供轨迹时长
-            tt.missed_frames = 0; // provisional：待后端提供连续丢帧数
+            // TODO(backend): 核心 SnapshotTrack 未提供轨迹时长，暂填 0（0 表示刚建立）。
+            tt.age_s = 0.0F;
+            tt.missed_frames = missed_frames; // 透传跟踪器连续未命中帧数
             tt.state = uint8_t(t.state);
             w.tracks.push_back(tt);
         }
         pub_->publish(w);
     }
 
+    /// 轨号分配状态：next 为待分配的下一个号（0–254 循环，255 保留）。
+    std::uint8_t next_track_id_ = 0;
+    std::uint8_t current_track_id_ = 0;
+    bool track_active_ = false;
     std::unique_ptr<be::AimPipeline> pipeline_;
     rclcpp::Subscription<msg::ObservationArray>::SharedPtr sub_;
     rclcpp::Publisher<msg::WorldSnapshot>::SharedPtr pub_;
