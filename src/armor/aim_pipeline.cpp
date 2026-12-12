@@ -142,6 +142,11 @@ AimPipelineResult AimPipeline::process_observations(std::vector<Observation> obs
     std::vector<ArmorTrackObservation> tracked_observations;
     std::vector<Eigen::Vector3d> direct;
     for (const auto& observation : fused.observations) {
+        // 位置层不可用就不做世界系变换：NaN 位置乘进 q*R 会把整帧几何污染成 NaN，
+        // 且语义上「没解出位置」比「位置数值是 NaN」更该被显式挡掉。融合层已按
+        // pose_valid 过滤，这里再挡一次，覆盖绕过融合直接构造观测的调用路径。
+        if (!observation.pose_valid)
+            continue;
         if (!std::isfinite(observation.reprojection_error) || observation.reprojection_error < 0 ||
             observation.reprojection_error > 3.)
             continue;

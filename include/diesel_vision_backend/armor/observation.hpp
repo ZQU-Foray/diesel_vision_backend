@@ -42,6 +42,11 @@ struct Observation {
     /// 前端只认得兵种时填这里，板号留给跟踪器按几何推断。
     int target_type = -1;
     ArmorColor armor_color = ArmorColor::Unknown; ///< 灯色（前端传入）；Unknown 不确认敌我
+    /// 位置是否可用（PnP 成功、平移三分量有限、深度 > 0）。
+    /// 与 normal_valid 是两层独立口径，互不推导：pose_valid=true 且 normal_valid=false
+    /// 表示「知道在哪但不知道朝哪」（PnP 镜像歧义等法向退化），下游应按
+    /// 「位置可用、朝向不可信」降级使用，不得因为 normal_valid=false 连位置一起丢。
+    bool pose_valid = true;
 };
 
 } // namespace diesel_vision_backend

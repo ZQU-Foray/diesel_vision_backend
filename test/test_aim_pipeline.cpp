@@ -74,6 +74,43 @@ TEST(AimPipeline, AmbiguousOrientationRejectedForTrackerButPositionUsableInDirec
     p.configure(c);
     EXPECT_TRUE(p.process_observations(v, 11., 11.02, history(11.)).valid);
 }
+TEST(AimPipeline, PoseInvalidObservationNeverReachesWorldTransform) {
+    // 位置层不可用：即使 xyz_camera 是被填成实数的兜底值，也不得进世界系变换，
+    // 因此直瞄模式下没有可用目标。
+    auto v = frame();
+    v[0].pose_valid = false;
+    AimPipelineConfig c;
+    c.backend = AimBackend::DirectPnP;
+    AimPipeline p(handeye(), c);
+    const auto r = p.process_observations(v, 10., 10.02, history(10.));
+    EXPECT_FALSE(r.valid);
+    EXPECT_EQ(r.fused_count, 0);
+    EXPECT_EQ(r.fused_dropped, 1);
+}
+
+TEST(AimPipeline, PoseValidWithoutNormalKeepsPositionButSkipsTracker) {
+    // pose_valid=true + normal_valid=false：位置能进 direct（直瞄只用平移），
+    // 但不能进 tracked_observations（EKF 需要法向求 yaw）。
+    auto v = frame();
+    v[0].pose_valid = true;
+    v[0].normal_valid = false;
+    AimPipelineConfig c;
+    c.tracker = runtime_tracker_config(.17, .25);
+    c.backend = AimBackend::DirectPnP;
+    AimPipeline p(handeye(), c);
+    const auto direct = p.process_observations(v, 10., 10.02, history(10.));
+    EXPECT_TRUE(direct.valid);
+    EXPECT_EQ(direct.fused_count, 1);
+    EXPECT_EQ(direct.world_observation_count, 0);
+
+    c.backend = AimBackend::TrackerEkf;
+    p.configure(c);
+    const auto tracked = p.process_observations(v, 11., 11.02, history(11.));
+    EXPECT_EQ(tracked.fused_count, 1);
+    EXPECT_EQ(tracked.world_observation_count, 0);
+    EXPECT_FALSE(tracked.valid);
+}
+
 TEST(AimPipeline, RejectsIllegalPlateAndGeometry) {
     auto v = frame();
     const double t = 10.;
