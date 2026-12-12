@@ -31,6 +31,58 @@ namespace be = diesel_vision_backend;
 namespace diesel_vision_backend_ros {
 namespace msg = diesel_interfaces::msg;
 
+namespace {
+
+/// 关联诊断原因的可读名（核心层只给枚举，不给字符串）
+const char* assoc_reason_name(be::AssociationDiagnostics::Reason reason) {
+    switch (reason) {
+    case be::AssociationDiagnostics::Reason::None:
+        return "NONE";
+    case be::AssociationDiagnostics::Reason::Initialized:
+        return "INITIALIZED";
+    case be::AssociationDiagnostics::Reason::Matched:
+        return "MATCHED";
+    case be::AssociationDiagnostics::Reason::Empty:
+        return "EMPTY";
+    case be::AssociationDiagnostics::Reason::Invalid:
+        return "INVALID";
+    case be::AssociationDiagnostics::Reason::RobotId:
+        return "ROBOT_ID";
+    case be::AssociationDiagnostics::Reason::YawGate:
+        return "YAW_GATE";
+    case be::AssociationDiagnostics::Reason::DistanceGate:
+        return "DISTANCE_GATE";
+    case be::AssociationDiagnostics::Reason::TimeGap:
+        return "TIME_GAP";
+    case be::AssociationDiagnostics::Reason::BearingGate:
+        return "BEARING_GATE";
+    case be::AssociationDiagnostics::Reason::DepthGate:
+        return "DEPTH_GATE";
+    case be::AssociationDiagnostics::Reason::RadiusOutOfRange:
+        return "RADIUS_OUT_OF_RANGE";
+    case be::AssociationDiagnostics::Reason::NisDiverged:
+        return "NIS_DIVERGED";
+    }
+    return "UNKNOWN";
+}
+
+/// 轨迹状态可读名（Lost/Detecting/Tracking/TempLost）
+const char* tracker_state_name(be::TrackerState state) {
+    switch (state) {
+    case be::TrackerState::Lost:
+        return "LOST";
+    case be::TrackerState::Detecting:
+        return "DETECTING";
+    case be::TrackerState::Tracking:
+        return "TRACKING";
+    case be::TrackerState::TempLost:
+        return "TEMP_LOST";
+    }
+    return "UNKNOWN";
+}
+
+} // namespace
+
 class VisionBackendNode : public rclcpp::Node {
   public:
     explicit VisionBackendNode(const rclcpp::NodeOptions& options)
@@ -80,6 +132,52 @@ class VisionBackendNode : public rclcpp::Node {
             {frame_stamp - 0.005, Eigen::Quaterniond::Identity()},
             {frame_stamp + 0.005, Eigen::Quaterniond::Identity()}};
         const auto result = pipeline_->process_observations(obs, frame_stamp, now, hist);
+
+        // 诊断日志（只读，不改变任何控制输出）：每帧 DEBUG 记下输入/融合/跟踪口径，
+        // invalid 时另打 2 秒节流的 WARN，便于现场判断是"没观测/融合丢光/新鲜度拒帧/
+        // 关联门限拒帧"哪一段。核心层没有标量 NIS 值字段，NIS 只能从
+        // AssociationDiagnostics::reason=NIS_DIVERGED 与各门限计数间接看出（core TODO）。
+        const double frame_age_ms = (now - frame_stamp) * 1.0e3;
+        const int track_count = static_cast<int>(result.snapshot.tracks.size());
+        if (result.tracked.has_value()) {
+            const be::TrackerResult& tracked = *result.tracked;
+            const be::AssociationDiagnostics& diag = tracked.diagnostics;
+            RCLCPP_DEBUG(get_logger(),
+                         "obs in=%zu valid=%d reason='%s' stale=%d(%s) fused=%d dropped=%d "
+                         "merged=%d tracks=%d selected=%d world_obs=%d age=%.2fms "
+                         "state=%d(%s) predicted_only=%d missed=%d armor_id=%d diag=%s "
+                         "invalid=%d robot_id=%d yaw_gate=%d dist_gate=%d bearing_gate=%d "
+                         "depth_gate=%d secondary=%d dt=%.4fs nearest_dist=%.2fm "
+                         "nearest_yaw=%.4frad pos_residual=%.3fm",
+                         obs.size(), static_cast<int>(result.valid), result.reason.c_str(),
+                         static_cast<int>(result.stale), be::stale_name(result.stale),
+                         result.fused_count, result.fused_dropped, result.fused_merged, track_count,
+                         result.selected_plate, result.world_observation_count, frame_age_ms,
+                         static_cast<int>(tracked.state), tracker_state_name(tracked.state),
+                         static_cast<int>(tracked.predicted_only), tracked.missed_frames,
+                         tracked.associated_armor_id, assoc_reason_name(diag.reason),
+                         diag.invalid_count, diag.robot_id_mismatch_count, diag.yaw_gate_count,
+                         diag.distance_gate_count, diag.bearing_gate_count, diag.depth_gate_count,
+                         diag.secondary_update_count, diag.dt_s, diag.nearest_distance_m,
+                         diag.nearest_yaw_error_rad, diag.primary_position_residual_m);
+        } else {
+            RCLCPP_DEBUG(get_logger(),
+                         "obs in=%zu valid=%d reason='%s' stale=%d(%s) fused=%d dropped=%d "
+                         "merged=%d tracks=%d selected=%d world_obs=%d age=%.2fms tracked=none",
+                         obs.size(), static_cast<int>(result.valid), result.reason.c_str(),
+                         static_cast<int>(result.stale), be::stale_name(result.stale),
+                         result.fused_count, result.fused_dropped, result.fused_merged, track_count,
+                         result.selected_plate, result.world_observation_count, frame_age_ms);
+        }
+        if (!result.valid) {
+            RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000,
+                                 "invalid: reason='%s' stale=%d(%s) fused=%d dropped=%d merged=%d "
+                                 "tracks=%d world_obs=%d age=%.2fms",
+                                 result.reason.c_str(), static_cast<int>(result.stale),
+                                 be::stale_name(result.stale), result.fused_count,
+                                 result.fused_dropped, result.fused_merged, track_count,
+                                 result.world_observation_count, frame_age_ms);
+        }
 
         msg::WorldSnapshot w;
         w.stamp = m.stamp;  // 绝对时间透传（X-2）
