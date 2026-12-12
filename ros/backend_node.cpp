@@ -28,6 +28,7 @@
 #include "diesel_interfaces/msg/world_snapshot.hpp"
 
 #include <Eigen/Geometry>
+#include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -224,6 +225,15 @@ class VisionBackendNode : public rclcpp::Node {
             tt.state = uint8_t(t.state);
             w.tracks.push_back(tt);
         }
+        // 契约：WorldSnapshot.tracks 按 confidence 降序、同值按 id 升序。当前单目标
+        // 至多 1 条轨迹，排序属契约对齐（不改变现有输出顺序）。
+        std::sort(w.tracks.begin(), w.tracks.end(),
+                  [](const msg::TrackedTarget& a, const msg::TrackedTarget& b) {
+                      if (a.confidence != b.confidence) {
+                          return a.confidence > b.confidence;
+                      }
+                      return a.id < b.id;
+                  });
         pub_->publish(w);
     }
 
