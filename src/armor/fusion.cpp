@@ -43,6 +43,13 @@ FusionResult fuse_observations(const std::vector<Observation>& observations, dou
             ++result.dropped_class;
             continue;
         }
+        // 位置层不可用（PnP 未成功/平移非有限/深度<=0）：与下面的几何/置信度检查
+        // 共用 dropped_invalid 这一个计数桶，且此处 continue，不会重复计数。
+        // 下面 finite3(xyz_camera) && z>0 仍保留，作为「未打标记的脏数据」兜底。
+        if (!observation.pose_valid) {
+            ++result.dropped_invalid;
+            continue;
+        }
         // 置信度必须落在 [0,1]（契约口径）；非有限或越界按非法拒绝，
         // 不让脏置信度参与“取更优”比较（审计 X-6：fusion 缺范围检查）。
         // -1 表示前端不知道局部板号；Tracker 随后按几何关联。
