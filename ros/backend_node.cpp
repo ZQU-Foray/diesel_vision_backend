@@ -14,6 +14,8 @@
 //      一律填 -1（未知），待 interfaces 补字段。
 //  X-8 missed_frames：透传跟踪器连续未命中帧数（无 tracked 时填 0）；
 //      age_s 核心未提供，暂填 0（TODO）。
+//  X-9 pose_valid：协议 Observation.msg 暂无该字段，壳按协议「未解算时 xyz_camera
+//      三分量均填 NaN」推断；interfaces 补字段后改为直接透传（见 on_obs 内 TODO）。
 //  X-5 IFF：契约尚无 enemy_confirmed 字段，敌我确认暂缺，待 interfaces
 //  冻结补字段。 姿态：实车应订阅 IMU
 //  做图像—姿态时间对齐；壳暂用单位四元数（云台固定假设）。
@@ -29,6 +31,7 @@
 
 #include <Eigen/Geometry>
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -131,6 +134,11 @@ class VisionBackendNode : public rclcpp::Node {
             b.xyz_camera = Eigen::Vector3d(o.xyz_camera[0], o.xyz_camera[1], o.xyz_camera[2]);
             b.normal_camera =
                 Eigen::Vector3d(o.normal_camera[0], o.normal_camera[1], o.normal_camera[2]);
+            // 协议 Observation.msg 暂无 pose_valid 字段，但协议规定「未解算时
+            // xyz_camera 三分量均填 NaN」，故按此推断位置可用性：三分量全有限即位置可用。
+            // TODO(interfaces): 协议补 pose_valid 字段后改为直接透传 o.pose_valid。
+            b.pose_valid = std::isfinite(o.xyz_camera[0]) && std::isfinite(o.xyz_camera[1]) &&
+                           std::isfinite(o.xyz_camera[2]);
             b.normal_valid = o.normal_valid;
             b.confidence = o.confidence;
             b.reprojection_error = o.reprojection_error;
