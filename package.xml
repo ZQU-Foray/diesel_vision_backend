@@ -19,4 +19,8 @@
   <export>
     <build_type>ament_cmake</build_type>
   </export>
+  <depend>rclcpp</depend>
+  <depend>rclcpp_components</depend>
+  <depend>builtin_interfaces</depend>
+  <depend>diesel_interfaces</depend>
 </package>

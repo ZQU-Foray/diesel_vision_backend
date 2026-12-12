@@ -88,4 +88,19 @@ endif()
 
 ament_export_dependencies(Eigen3 diesel_platform_core)
 
+# ROS 薄壳（可选）：核心库保持去 ROS（§7.5）；仅当 rclcpp/diesel_interfaces 可用时构建后端节点。
+find_package(rclcpp QUIET)
+find_package(rclcpp_components QUIET)
+find_package(builtin_interfaces QUIET)
+find_package(diesel_interfaces QUIET)
+if(rclcpp_FOUND AND rclcpp_components_FOUND AND builtin_interfaces_FOUND AND diesel_interfaces_FOUND)
+  add_library(vision_backend_component SHARED ros/backend_node.cpp)
+  target_include_directories(vision_backend_component PRIVATE ${EIGEN3_INCLUDE_DIR})
+  target_link_libraries(vision_backend_component ${PROJECT_NAME})
+  ament_target_dependencies(vision_backend_component rclcpp rclcpp_components builtin_interfaces diesel_interfaces)
+  rclcpp_components_register_node(vision_backend_component PLUGIN "diesel_vision_backend_ros::VisionBackendNode" EXECUTABLE vision_backend_node)
+  install(TARGETS vision_backend_component ARCHIVE DESTINATION lib LIBRARY DESTINATION lib RUNTIME DESTINATION bin)
+  message(STATUS "vision_backend ROS 薄壳已启用")
+endif()
+
 ament_package()
