@@ -6,17 +6,21 @@
 #include <string>
 #include <vector>
 
-#include "diesel_vision_backend/freshness_policy.hpp"
-#include "diesel_vision_backend/fusion.hpp"
-#include "diesel_vision_backend/observation.hpp"
-#include "diesel_vision_backend/tracker.hpp"
-#include "diesel_vision_backend/world_aim_solver.hpp"
-#include "diesel_vision_backend/world_snapshot.hpp"
+#include "diesel_vision_backend/armor/freshness_policy.hpp"
+#include "diesel_vision_backend/armor/fusion.hpp"
+#include "diesel_vision_backend/armor/observation.hpp"
+#include "diesel_vision_backend/armor/tracker.hpp"
+#include "diesel_vision_backend/armor/world_aim_solver.hpp"
+#include "diesel_vision_backend/armor/world_snapshot.hpp"
 
 namespace diesel_vision_backend {
 
 // 候选手眼外参 相机点乘R再加t得到云台点 只在这里转换一次
 // 标定文件由装配入口读取（读文件属前端/装配职责），本仓只接收结果。
+/// 目标类别解析：优先用 Observation.target_type；缺省时按步兵先验，
+/// 不再把 armor_id（板号）当类别用。
+int resolve_target_type(const Observation& observation);
+
 struct HandEyeCalibration {
     Eigen::Matrix3d rotation = Eigen::Matrix3d::Identity();
     Eigen::Vector3d translation_m = Eigen::Vector3d::Zero();
@@ -43,8 +47,11 @@ struct AimPipelineConfig {
     TrackerConfig tracker;
     AimBackend backend = AimBackend::TrackerEkf;
     double prediction_s = 0.0; // 显式实验提前量 不暗中添加未知延迟或飞行时间
+    // TempLost 期间的保持窗口：<=0 表示按 tracker.max_missed_frames × 20 ms 自动推导，
+    // 避免固定 80 ms 比 max_missed_frames 先失效（Q-35 实测 60% 丢帧下 54/59 失效帧属此类）。
+    double predicted_hold_s = -1.0;
     FreshnessPolicy freshness; // 时间新鲜度门限 与 NativeControlLoop 共用同一份
-    FusionConfig fusion; // 多源观测融合参数（来源优先级、过期门限、同板合并）
+    FusionConfig fusion;       // 多源观测融合参数（来源优先级、过期门限、同板合并）
 };
 
 /// 当前台架的实验Tracker配置 由装配入口注入实测半径与关联门
@@ -54,7 +61,7 @@ struct AimPipelineResult {
     bool valid = false;
     std::string reason;
     StaleReason stale = StaleReason::None; ///< 时间门限的拒绝原因 供回放统计
-    double attitude_stamp_s = 0.0; ///< 实际查姿态用的时刻 便于核对偏移是否生效
+    double attitude_stamp_s = 0.0;         ///< 实际查姿态用的时刻 便于核对偏移是否生效
     double frame_stamp_s = 0.0;
     WorldAimResult angles;
     std::optional<TrackerResult> tracked;

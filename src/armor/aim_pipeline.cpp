@@ -1,11 +1,11 @@
-#include "diesel_vision_backend/aim_pipeline.hpp"
+#include "diesel_vision_backend/armor/aim_pipeline.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
 
-#include "diesel_vision_backend/aimer.hpp"
-#include "diesel_vision_backend/tracked_aim.hpp"
+#include "diesel_vision_backend/armor/aimer.hpp"
+#include "diesel_vision_backend/armor/tracked_aim.hpp"
 
 namespace diesel_vision_backend {
 namespace {
@@ -46,6 +46,12 @@ std::optional<Eigen::Quaterniond> interpolate_attitude(const std::vector<Attitud
     return std::nullopt;
 }
 
+int resolve_target_type(const Observation& observation) {
+    if (observation.target_type >= 0 && observation.target_type <= 2)
+        return observation.target_type;
+    return 1; // 未知类别回落通用默认（tracker fallback profile，非特指步兵几何）；不用板号当类别
+}
+
 TrackerConfig runtime_tracker_config(double radius, double gate) {
     if (!std::isfinite(radius) || radius <= 0 || !std::isfinite(gate) || gate <= 0)
         throw std::invalid_argument("invalid tracker geometry");
@@ -53,8 +59,10 @@ TrackerConfig runtime_tracker_config(double radius, double gate) {
     c.radius_m = radius;
     c.armor_count = 4;
     c.association_gate_m = gate;
-    c.confirmation_frames = 3;
-    c.max_missed_frames = 8;
+    // Q-35：80% 丢帧下"连续 3 帧"概率仅 0.8%，重建几乎不可能；2 帧 + 16 帧容忍
+    // 把 ω=0 的 43% 提到 62%（同种子配对，见 exp/q35_backend_sim/RESULT.md §5）。
+    c.confirmation_frames = 2;
+    c.max_missed_frames = 16;
     c.max_frame_gap_s = .25;
     c.association_strategy = AssociationStrategy::AngularScored;
     c.sensor_origin_world = Eigen::Vector3d::Zero();
@@ -134,6 +142,11 @@ AimPipelineResult AimPipeline::process_observations(std::vector<Observation> obs
     std::vector<ArmorTrackObservation> tracked_observations;
     std::vector<Eigen::Vector3d> direct;
     for (const auto& observation : fused.observations) {
+        // 位置层不可用就不做世界系变换：NaN 位置乘进 q*R 会把整帧几何污染成 NaN，
+        // 且语义上「没解出位置」比「位置数值是 NaN」更该被显式挡掉。融合层已按
+        // pose_valid 过滤，这里再挡一次，覆盖绕过融合直接构造观测的调用路径。
+        if (!observation.pose_valid)
+            continue;
         if (!std::isfinite(observation.reprojection_error) || observation.reprojection_error < 0 ||
             observation.reprojection_error > 3.)
             continue;
@@ -146,8 +159,9 @@ AimPipelineResult AimPipeline::process_observations(std::vector<Observation> obs
         const Eigen::Vector3d normal = (*q) * (handeye_.rotation * observation.normal_camera);
         if (!normal.allFinite() || std::hypot(normal.x(), normal.y()) < 1e-6)
             continue;
-        tracked_observations.push_back(
-            {world, std::atan2(normal.y(), normal.x()), observation.armor_id});
+        // Q-36：板号与目标类别分离；类别缺省按步兵先验，避免整条观测被 valid() 拒掉。
+        tracked_observations.push_back({world, std::atan2(normal.y(), normal.x()),
+                                        resolve_target_type(observation), observation.armor_color});
     }
     result.world_observation_count = static_cast<int>(tracked_observations.size());
     if (config_.backend == AimBackend::DirectPnP) {
@@ -163,14 +177,23 @@ AimPipelineResult AimPipeline::process_observations(std::vector<Observation> obs
         const auto& tracked = *result.tracked;
         if (!tracked.predicted_only && tracked.associated_observation_index >= 0)
             last_associated_s_ = stamp;
-        const bool short_lost = tracked.state == TrackerState::TempLost &&
-                                last_associated_s_ >= 0 && stamp - last_associated_s_ <= .08;
+        // P2-1：TempLost 即「仍在丢帧容忍区」的状态信号（tracker 按 max_missed_frames 维护），
+        // 直接按状态放行，不写死 0.02s/帧（那只在 50Hz 成立，会卡死帧率）。
+        // predicted_hold_s>0 时才额外加显式墙钟上限（默认<=0 不限制）。
+        const bool short_lost =
+            tracked.state == TrackerState::TempLost &&
+            (config_.predicted_hold_s <= 0.0 ||
+             (last_associated_s_ >= 0 && stamp - last_associated_s_ <= config_.predicted_hold_s));
         if (!tracked.target || (tracked.state != TrackerState::Tracking && !short_lost)) {
             if (tracked.state == TrackerState::Lost)
                 previous_selected_ = -1;
             result.reason = "tracker not confirmed or lost";
             return result;
         }
+        // 世界模型快照与「能否选到可瞄板」解耦：轨迹已确认就产出快照，供哨兵决策/导航使用；
+        // 选板失败（facing 门限）不应让决策丢失目标态势。未确认（Detecting/Lost）仍不暴露。
+        result.snapshot =
+            build_world_snapshot(*result.tracked, stamp, config_.tracker.max_missed_frames);
         const auto selection = select_aim_armor(*tracked.target, Eigen::Vector3d::Zero(),
                                                 config_.prediction_s, previous_selected_);
         if (!selection.valid()) {
@@ -188,9 +211,7 @@ AimPipelineResult AimPipeline::process_observations(std::vector<Observation> obs
         if (result.valid)
             previous_selected_ = selection.armor_id;
     }
-    if (result.tracked.has_value())
-        result.snapshot =
-            build_world_snapshot(*result.tracked, stamp, config_.tracker.max_missed_frames);
+    // P2-3：快照已在 tracker 分支构建（选板失败也产出），此处不再重复计算。
     if (!result.valid || std::abs(result.angles.pitch_rad) >= 70. * M_PI / 180.) {
         result.valid = false;
         result.reason = "invalid aim direction";

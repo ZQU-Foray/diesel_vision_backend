@@ -3,7 +3,7 @@
 
 #include <vector>
 
-#include "diesel_vision_backend/observation.hpp"
+#include "diesel_vision_backend/armor/observation.hpp"
 
 namespace diesel_vision_backend {
 
@@ -33,8 +33,8 @@ struct FusionResult {
 /// 规则（顺序即优先级）：
 ///   1. 时间：stamp 非有限、晚于 now、或早于 now-max_age_s → 丢弃；
 ///   2. 类别：armor_only 时只保留 TargetClass::Armor；
-///   3. 几何：位置/法向必须有限，armor_id 必须在 0..2；
-///   4. 去重：同板号且距离小于 same_armor_merge_m 的观测合并为一条，
+///   3. 几何：位置/法向必须有限，armor_id 为 -1（未知）或 0..3；
+///   4. 去重：已知同板号且距离小于 same_armor_merge_m 的观测合并为一条；未知板号分别保留，
 ///      自车相机优先，其次置信度高者；不平均位置——平均会把两车的标定误差混进来。
 FusionResult fuse_observations(const std::vector<Observation>& observations, double now_s,
                                const FusionConfig& config);

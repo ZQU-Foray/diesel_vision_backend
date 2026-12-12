@@ -1,5 +1,5 @@
-#include "diesel_vision_backend/tracker.hpp"
-#include "diesel_vision_backend/sp_association.hpp"
+#include "diesel_vision_backend/armor/tracker.hpp"
+#include "diesel_vision_backend/armor/sp_association.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -61,6 +61,7 @@ void Tracker::reset() {
     detected_frames_ = 0;
     missed_frames_ = 0;
     last_armor_id_ = -1;
+    last_color_ = ArmorColor::Unknown;
     updates_since_init_ = 0;
 }
 
@@ -93,6 +94,8 @@ TrackerResult Tracker::result(int associated_armor_id, int associated_observatio
         state_, std::nullopt, associated_armor_id, associated_observation_index, false, {}};
     // 有估计但本帧没有实测关联：目标只是预测，调用方必须能区分
     output.predicted_only = target_.has_value() && associated_observation_index < 0;
+    output.missed_frames = missed_frames_;
+    output.armor_color = last_color_;
     if (target_)
         output.target = target_->state();
     output.diagnostics = diagnostics_;
@@ -390,6 +393,7 @@ TrackerResult Tracker::step(const std::vector<ArmorTrackObservation>& observatio
         diagnostics_.secondary_center_correction_m =
             (target_->state().xyz - center_before_secondary).norm();
         last_armor_id_ = best_id;
+        last_color_ = best->color;
         ++updates_since_init_;
         missed_frames_ = 0;
         // 健康判据：半径被错误观测拖出合理区间时，轨迹已经不可用。
@@ -397,6 +401,13 @@ TrackerResult Tracker::step(const std::vector<ArmorTrackObservation>& observatio
         if (config_.radius_lower_m > 0.0 && config_.radius_upper_m > 0.0 &&
             !target_->radius_in_range(config_.radius_lower_m, config_.radius_upper_m)) {
             diagnostics_.reason = AssociationDiagnostics::Reason::RadiusOutOfRange;
+            reset();
+            last_stamp_s_ = stamp_s;
+            return result();
+        }
+        // NIS 一致性发散（参考 SP25）：滑动窗口野值比例 >= 0.4 → EKF 发散，重置目标。
+        if (target_->diverged()) {
+            diagnostics_.reason = AssociationDiagnostics::Reason::NisDiverged;
             reset();
             last_stamp_s_ = stamp_s;
             return result();

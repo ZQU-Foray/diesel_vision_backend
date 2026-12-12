@@ -1,12 +1,13 @@
-#ifndef FORAY_AUTO_AIM_TRACKER_HPP
-#define FORAY_AUTO_AIM_TRACKER_HPP
+#ifndef DIESEL_VISION_BACKEND_ARMOR_TRACKER_HPP
+#define DIESEL_VISION_BACKEND_ARMOR_TRACKER_HPP
 
 #include <array>
 #include <cstdint>
 #include <optional>
 #include <vector>
 
-#include "diesel_vision_backend/target.hpp"
+#include "diesel_vision_backend/armor/observation.hpp"
+#include "diesel_vision_backend/armor/target.hpp"
 
 namespace diesel_vision_backend {
 
@@ -15,6 +16,7 @@ struct ArmorTrackObservation {
     Eigen::Vector3d xyz;
     double yaw;
     int robot_id; ///< 目标类别：-1 无目标，0 哨兵，1 步兵，2 重装；不是具体机器人编号
+    ArmorColor color = ArmorColor::Unknown; ///< 灯色（前端传入），Unknown 不确认敌我
 };
 
 enum class AssociationStrategy { ForayGated, SpNearestThree, AngularScored };
@@ -44,7 +46,7 @@ struct TrackerConfig {
     // 再收到 0.7（此时才真正换来"不串板"的收益）。
     double association_yaw_gate_rad = 1.2; ///< 约 69°；收到 0.7 前请先看模拟器 A/B 数据
     double adjacent_switch_margin_m = 0.0; ///< 两候选距离近似打平时优先相邻板；0 表示关闭
-    double yaw_variance_rad2 = 0.04; ///< PnP 朝向噪声方差，默认 0.2 rad 标准差；实测后调整
+    double yaw_variance_rad2 = 0.04;       ///< PnP 朝向噪声方差，默认 0.2 rad 标准差；实测后调整
     int confirmation_frames = 3;
     int max_missed_frames = 8;
     double max_frame_gap_s = 0.25; ///< 前端 30–60 fps，超过 250 ms 视为断流
@@ -62,8 +64,8 @@ struct TrackerConfig {
     /// 位置观测噪声的分方向模型（单目 PnP 深度比横向糊得多）。
     /// sensor_origin_world 为空、或两个 sigma 非正时，退回各向同性 R，即旧行为。
     std::optional<Eigen::Vector3d> sensor_origin_world; ///< 相机/云台原点，稳定坐标系
-    double sigma_lateral_m = 0.0;   ///< 横向标准差；约 距离×像素噪声/焦距
-    double sigma_range_coeff = 0.0; ///< 深度标准差系数：sigma = coeff × 距离²
+    double sigma_lateral_m = 0.0;                       ///< 横向标准差；约 距离×像素噪声/焦距
+    double sigma_range_coeff = 0.0;                     ///< 深度标准差系数：sigma = coeff × 距离²
 
     /// r/l/h 的随机游走强度 (m²/s)。0 表示三者完全冻结（旧行为）；
     /// 非零后半径/高低差在标定不准时仍有机会收敛。
@@ -114,22 +116,23 @@ struct AssociationDiagnostics {
         TimeGap,
         BearingGate,
         DepthGate,
-        RadiusOutOfRange
+        RadiusOutOfRange,
+        NisDiverged
     };
     Reason reason = Reason::None;
     int invalid_count = 0;
     int robot_id_mismatch_count = 0;
     int yaw_gate_count = 0;
     int distance_gate_count = 0;
-    int bearing_gate_count = 0; ///< 方位角门限拒绝数（仅分方向门限启用时统计）
-    int depth_gate_count = 0;   ///< 深度门限拒绝数
+    int bearing_gate_count = 0;     ///< 方位角门限拒绝数（仅分方向门限启用时统计）
+    int depth_gate_count = 0;       ///< 深度门限拒绝数
     int secondary_update_count = 0; ///< 本帧额外参与更新的板数（不含主关联板）
-    bool height_seeded = false; ///< 初始化时是否用同帧异奇偶板直接解出高低差
+    bool height_seeded = false;     ///< 初始化时是否用同帧异奇偶板直接解出高低差
     double nearest_distance_m = -1.0;
     double nearest_yaw_error_rad = -1.0;
     double nearest_bearing_error_rad = -1.0; ///< 分方向门限启用时才有意义
     double dt_s = 0.0;
-    double primary_position_residual_m = -1.0; ///< 主板更新前，观测与预测板中心的距离
+    double primary_position_residual_m = -1.0;  ///< 主板更新前，观测与预测板中心的距离
     double primary_center_correction_m = 0.0;   ///< 主板 EKF 更新造成的车心位移
     double secondary_center_correction_m = 0.0; ///< 同帧其余板更新造成的车心总位移
 };
@@ -141,7 +144,9 @@ struct TrackerResult {
     int associated_observation_index = -1; ///< 本帧输入列表中的下标，未关联时为 -1
     /// true 表示本帧没有实测关联，target 是纯预测。调用方可以据此显示"预测"而不是"锁定"。
     bool predicted_only = false;
-    AssociationDiagnostics diagnostics; ///< 仅供离线排障，不可直接作为控制可信度
+    int missed_frames = 0;                        ///< 连续未命中帧数（供置信度衰减）
+    ArmorColor armor_color = ArmorColor::Unknown; ///< 最近关联观测的灯色
+    AssociationDiagnostics diagnostics;           ///< 仅供离线排障，不可直接作为控制可信度
 };
 
 /// 单目标跟踪核心；调用者负责敌我过滤、坐标转换和图像/姿态时间对齐。
@@ -175,10 +180,11 @@ class Tracker {
     int detected_frames_ = 0;
     int missed_frames_ = 0;
     int last_armor_id_ = -1;
+    ArmorColor last_color_ = ArmorColor::Unknown;
     int updates_since_init_ = 0; ///< 建轨/重建后成功更新次数，用于门限放宽
     AssociationDiagnostics diagnostics_;
 };
 
 } // namespace diesel_vision_backend
 
-#endif // FORAY_AUTO_AIM_TRACKER_HPP
+#endif // DIESEL_VISION_BACKEND_ARMOR_TRACKER_HPP

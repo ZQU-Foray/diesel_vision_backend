@@ -10,8 +10,8 @@
 
 #include "diesel/platform/link/robolink_codec.hpp"
 #include "diesel/platform/link/robolink_host_link.hpp"
-#include "diesel_vision_backend/aimer.hpp"
-#include "diesel_vision_backend/control_frame_adapter.hpp"
+#include "diesel_vision_backend/armor/aimer.hpp"
+#include "diesel_vision_backend/armor/control_frame_adapter.hpp"
 
 namespace {
 
@@ -164,13 +164,16 @@ TEST(ControlFrameAdapter, AimToUsbBytesAfterHandshake) {
     status_slot.type = 0x10;
     status_slot.payload.resize(28);
     status_slot.payload[22] = 3;
+    status_slot.payload[6] = 1; // safety_state=1：dev 平台进入 Active 的前提（§4.6）
     const auto status_frame =
         diesel::platform::link::encode_single_slot_frame(2, 2000, status_slot);
     ASSERT_EQ(::write(master, status_frame.data(), status_frame.size()),
               static_cast<ssize_t>(status_frame.size()));
     ASSERT_EQ(link.step(2), diesel::platform::link::HostLinkState::Active);
+    link.set_control_enabled(true); // Release 下为空实现，安全闸恒关
 
     const auto command = diesel_vision_backend::aim_at({1.0, 1.0, 0.0}, 0.0);
+#ifndef NDEBUG
     ASSERT_TRUE(diesel_vision_backend::queue_gimbal_command(link, command, ready_attitude(), 3));
     ASSERT_EQ(link.step(3), diesel::platform::link::HostLinkState::Active);
     const ssize_t sent_size = ::read(master, bytes.data(), bytes.size());
@@ -181,6 +184,10 @@ TEST(ControlFrameAdapter, AimToUsbBytesAfterHandshake) {
     EXPECT_EQ(control->type, 0x20u);
     EXPECT_NEAR(read_float_le(control->payload, 20),
                 static_cast<float>(3.14159265358979323846 / 4.0), 1e-4f);
+#else
+    // Release：控制安全闸编译期关闭，queue 必须拒绝（不下发任何 CONTROL）。
+    EXPECT_FALSE(diesel_vision_backend::queue_gimbal_command(link, command, ready_attitude(), 3));
+#endif
 
     port.close();
     ::close(master);
