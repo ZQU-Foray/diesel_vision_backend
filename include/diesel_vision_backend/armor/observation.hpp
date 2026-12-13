@@ -34,7 +34,11 @@ struct Observation {
     ObservationSource source = ObservationSource::OwnCamera; ///< 自车相机或友军共享
     Eigen::Vector3d xyz_camera = Eigen::Vector3d::Zero();    ///< 相机系平移，米
     Eigen::Vector3d normal_camera = Eigen::Vector3d::Zero(); ///< 相机系板面法向
-    int armor_id = -1;               ///< -1 未知；0..3 为已关联的局部板号，其他值非法
+    /// 局部装甲板号：-1 未知；0..3 已关联板号；其他值非法。
+    /// 注意与 diesel_interfaces 的 Observation.msg 口径差异：msg 注释写「0–2」，
+    /// 但 RM 车体为 4 块板（0..3），本仓与前端 C++ 均按 0..3 实现；
+    /// 协议注释需在 interfaces 下次版本变更时对齐（不影响线上数值，仅文档）。
+    int armor_id = -1;
     bool normal_valid = false;       ///< PnP 多解或退化时法向不可用，只保留位置
     double reprojection_error = 0.0; ///< 前端重投影误差，像素
     double confidence = 0.0;         ///< 检测置信度 0..1

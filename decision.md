@@ -1,5 +1,17 @@
 # 关键工程决策日志
 
+## 2026-12-13：构建类型默认 Release 与未知类别语义澄清
+
+**构建类型**：本仓此前未设默认 `CMAKE_BUILD_TYPE`，与 CI 的 `-DCMAKE_BUILD_TYPE=Release` 不一致，
+导致 `test_native_control_loop` / `test_control_frame_adapter` 在本地空类型下走 `#ifndef NDEBUG`
+分支（期望下发控制帧）而失败，同一份代码出现两套结果。现改为未指定时默认 Release，与 CI 对齐；
+需要调试时显式传 `-DCMAKE_BUILD_TYPE=Debug`，此时上述两条安全闸用例会红，属预期。
+
+**未知类别**：`resolve_target_type()` 对 `target_type=-1` 返回 `1` 作为类别键（`Tracker::valid()`
+只接受 0..2）。当前 `init_profiles` 未配置，所有类别共用 fallback 几何，故无实际影响；
+**一旦按兵种配置 `init_profiles`，必须同步**：未知类别改用独立键并放宽 `valid()`、更新
+`test_tracker` 期望、调整关联条件。已计入技术债，不在本次改动范围。
+
 ## 2026-12-11：未知局部板号在融合层保留
 
 当前单模型能输出装甲板兵种和角点，不能给四板目标的稳定局部板号。前端传 `armor_id=-1`；
