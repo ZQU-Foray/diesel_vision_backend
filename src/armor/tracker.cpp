@@ -130,12 +130,17 @@ TrackerResult Tracker::step(const std::vector<ArmorTrackObservation>& observatio
             const auto& observation = observations[i];
             if (!valid(observation))
                 continue;
-            if (use_profiles && !config_.init_profiles[observation.robot_id])
+            // 防御：init_profiles 是长度 3 的数组，只接受已知类别下标 0..2。
+            // 当前 valid() 已拦住 robot_id < 0，此处再判一次，避免将来放宽 valid()
+            // （例如允许「类别未知」= -1）时出现 init_profiles[-1] 的越界 UB。
+            const bool known_type = observation.robot_id >= 0;
+            if (known_type && use_profiles && !config_.init_profiles[observation.robot_id])
                 continue;
             const TargetInitProfile fallback{config_.radius_m, config_.armor_count,
                                              config_.initial_covariance_diag};
-            const TargetInitProfile& profile =
-                use_profiles ? *config_.init_profiles[observation.robot_id] : fallback;
+            const TargetInitProfile& profile = (known_type && use_profiles)
+                                                   ? *config_.init_profiles[observation.robot_id]
+                                                   : fallback;
             // 第一块板暂定为局部 id=0；由它的朝向和半径反推车体中心。
             const Eigen::Vector3d offset(profile.radius_m * std::cos(observation.yaw),
                                          profile.radius_m * std::sin(observation.yaw), 0.0);
