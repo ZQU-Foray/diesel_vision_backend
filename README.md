@@ -15,8 +15,12 @@
 
 - `armor_id`：**-1 未知**（单模型不识板号）/ **0..3** 已关联局部板号；其他值非法。融合层保留 -1 观测、不按 -1 合并不同目标，跟踪器按几何关联板号。
 - `target_type`：目标类别（0 哨兵 / 1 步兵 / 2 重装 / -1 未知），**与板号 armor_id 分离**。
-  未知/非法类别回落 **tracker 通用默认 profile**（`runtime_tracker_config` 的 radius/armor_count），
-  **非特指步兵几何**；类别先验差异（哨兵/重装半径板数）待 `init_profiles` 配置后生效。
+  未知/非法类别回落 **tracker 通用默认 profile**（`runtime_tracker_config` 的 radius/armor_count）。
+  注意语义：`resolve_target_type()` 对未知类别返回 `1` 作为**类别键**（`Tracker::valid()`
+  只接受 0..2），因此未知观测会与步兵观测互相关联；但当前 `TrackerConfig::init_profiles`
+  未配置，**所有类别共用同一 fallback 几何**，不存在「按步兵半径解算哨兵」的问题。
+  一旦按兵种配置 `init_profiles`，须同时把未知类别改为独立键（`-1`）并放宽 `valid()`，
+  否则未知观测会被当成步兵建轨 —— 该改动牵动关联逻辑与 `test_tracker` 期望，见 decision.md。
 - `armor_color`：灯色（0 蓝 / 1 红 / 2 Unknown），前端传入；**Unknown 不确认敌我**。
 - `confidence`：须落在 **[0,1]**，越界/非有限按非法拒收。
 - 板号不得当类别用；类别缺失不假装是步兵。
