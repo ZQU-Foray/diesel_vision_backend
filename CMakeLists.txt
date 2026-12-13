@@ -4,6 +4,16 @@ project(diesel_vision_backend)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# 构建类型：未指定时默认 Release，与 CI（-DCMAKE_BUILD_TYPE=Release）保持一致。
+# 原因：空 CMAKE_BUILD_TYPE 既不定义 NDEBUG 也不加 -O2，会让 test_native_control_loop /
+# test_control_frame_adapter 里 #ifndef NDEBUG 的分支按「安全闸开启」期望下发控制帧，
+# 而 CI 的 Release 走 #else 分支期望不下发 —— 同一份代码两套结果，属于可复现性问题。
+# 需要调试时显式传 -DCMAKE_BUILD_TYPE=Debug，此时上述两条安全闸用例会红，属预期。
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  message(STATUS "CMAKE_BUILD_TYPE 未指定，默认 Release（与 CI 一致）；调试请用 -DCMAKE_BUILD_TYPE=Debug")
+  set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+endif()
+
 find_package(ament_cmake REQUIRED)
 find_package(Eigen3 REQUIRED)
 # 云台指令下发走平台链路层；本仓不引入 OpenCV / 推理运行时（硬实时后端）。
