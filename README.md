@@ -57,6 +57,38 @@ colcon build --symlink-install --cmake-args -DCMAKE_BUILD_TYPE=Release
 
 ## 接口
 
+### ⚠️ BREAKING：公共头路径迁移（本 PR 引入）
+
+15 个公共头从 `diesel_vision_backend/*.hpp` 迁到 `diesel_vision_backend/armor/*.hpp`，**不保留转发头**。
+下游按旧路径 `#include` 会**直接编译失败**，必须改成新路径：
+
+| 旧路径 | 新路径 |
+|---|---|
+| `diesel_vision_backend/aim_pipeline.hpp` | `diesel_vision_backend/armor/aim_pipeline.hpp` |
+| `diesel_vision_backend/aimer.hpp` | `diesel_vision_backend/armor/aimer.hpp` |
+| `diesel_vision_backend/control_frame_adapter.hpp` | `diesel_vision_backend/armor/control_frame_adapter.hpp` |
+| `diesel_vision_backend/freshness_policy.hpp` | `diesel_vision_backend/armor/freshness_policy.hpp` |
+| `diesel_vision_backend/fusion.hpp` | `diesel_vision_backend/armor/fusion.hpp` |
+| `diesel_vision_backend/gimbal_command.hpp` | `diesel_vision_backend/armor/gimbal_command.hpp` |
+| `diesel_vision_backend/native_control_loop.hpp` | `diesel_vision_backend/armor/native_control_loop.hpp` |
+| `diesel_vision_backend/observation.hpp` | `diesel_vision_backend/armor/observation.hpp` |
+| `diesel_vision_backend/sp_association.hpp` | `diesel_vision_backend/armor/sp_association.hpp` |
+| `diesel_vision_backend/target.hpp` | `diesel_vision_backend/armor/target.hpp` |
+| `diesel_vision_backend/target_candidate.hpp` | `diesel_vision_backend/armor/target_candidate.hpp` |
+| `diesel_vision_backend/tracked_aim.hpp` | `diesel_vision_backend/armor/tracked_aim.hpp` |
+| `diesel_vision_backend/tracker.hpp` | `diesel_vision_backend/armor/tracker.hpp` |
+| `diesel_vision_backend/world_aim_solver.hpp` | `diesel_vision_backend/armor/world_aim_solver.hpp` |
+| `diesel_vision_backend/world_snapshot.hpp` | `diesel_vision_backend/armor/world_snapshot.hpp` |
+
+### 控制要真下发，平台库必须是非 Release 构建
+
+`set_control_enabled()` 在 `diesel_platform_core` 里是 `#ifndef NDEBUG` 的调试开关。
+**Release 平台库下它是空实现、安全闸恒关**，`queue_control()` 一律返回 false。
+
+此时 `NativeControlFeedback.active` 仍可能为 true（表示「瞄准有效且已武装」），但**一帧控制都不会下发**。
+判断是否真在控制请用 `active && control_enabled`；被拒原因写在 `feedback.error`。
+要在实机上真正下发控制，需以调试构建安装 `diesel_platform_core`。
+
 ### 统一C++后端接口
 
 `AimPipeline` 是后端唯一入口：接收前端逐帧 `Observation`（相机系位置、板法向、局部板号、重投影误差），
