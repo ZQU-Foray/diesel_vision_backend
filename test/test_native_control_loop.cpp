@@ -117,16 +117,21 @@ TEST(NativeControlLoop, CppUsbHandshakeObserveStartExpireRecoverStopWithoutFire)
         control.arm(true);
         pump(.15, true);
         ASSERT_TRUE(control.feedback().active);
-#ifndef NDEBUG
-        ASSERT_FALSE(controls.empty());
-#else
-        EXPECT_TRUE(controls.empty()); // Release 安全闸编译期关闭，不下发控制
-#endif
+        // 按「平台安全闸的实际状态」分支，而不是测试自身的 NDEBUG。
+        // 闸由平台库的构建类型决定：Release 平台下 set_control_enabled() 是空实现，
+        // control_enabled 恒 false —— 此时 active 可以为 true 但一帧都不会下发。
+        if (control.feedback().control_enabled) {
+            ASSERT_FALSE(controls.empty()) << "闸开启但未下发控制帧";
+        } else {
+            EXPECT_TRUE(controls.empty()) << "闸关闭却下发了控制帧";
+            EXPECT_FALSE(control.feedback().error.empty()) << "闸关闭时应把原因写进 feedback.error";
+        }
         EXPECT_TRUE(pump_until([&] { return !control.feedback().active; }, 2.0, false)); // 过期撤销
         EXPECT_TRUE(control.feedback().armed);
-#ifndef NDEBUG
-        EXPECT_EQ(controls.back().payload[6], 0);
-#endif
+        if (control.feedback().control_enabled) {
+            ASSERT_FALSE(controls.empty());
+            EXPECT_EQ(controls.back().payload[6], 0);
+        }
         EXPECT_TRUE(pump_until([&] { return control.feedback().active; }, 5.0)); // 新图像可恢复
         fault = true;
         EXPECT_TRUE(pump_until([&] { return !control.feedback().ready; }, 2.0));

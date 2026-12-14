@@ -15,6 +15,11 @@ namespace diesel_vision_backend {
 struct NativeControlFeedback {
     bool ready = false;
     bool armed = false;
+    /// 平台控制安全闸状态（RoboLinkHostLink::control_enabled）。
+    /// **注意**：该闸由平台库自身的构建类型决定——Release 构建下 set_control_enabled()
+    /// 是空实现、此值恒 false，此时即使 active=true 也不会真的下发控制帧。
+    /// 因此「是否会发控制」必须同时看 active && control_enabled，不能只看 active。
+    bool control_enabled = false;
     bool active = false;
     std::uint64_t queued_controls = 0; // 本机排队数量 不冒充电机执行次数
     diesel::platform::link::HostLinkState link_state =

@@ -173,7 +173,13 @@ TEST(ControlFrameAdapter, AimToUsbBytesAfterHandshake) {
     link.set_control_enabled(true); // Release 下为空实现，安全闸恒关
 
     const auto command = diesel_vision_backend::aim_at({1.0, 1.0, 0.0}, 0.0);
-#ifndef NDEBUG
+    // 闸由平台库构建类型决定；Release 平台下恒关，此时队列必然拒绝。
+    // 按实际闸状态断言，避免「后端 Debug + 平台 Release」时用 NDEBUG 误判。
+    if (!link.control_enabled()) {
+        EXPECT_FALSE(
+            diesel_vision_backend::queue_gimbal_command(link, command, ready_attitude(), 3));
+        GTEST_SKIP() << "平台安全闸关闭（平台库为 Release 构建），本用例的发送路径不可达";
+    }
     ASSERT_TRUE(diesel_vision_backend::queue_gimbal_command(link, command, ready_attitude(), 3));
     ASSERT_EQ(link.step(3), diesel::platform::link::HostLinkState::Active);
     const ssize_t sent_size = ::read(master, bytes.data(), bytes.size());
@@ -184,10 +190,6 @@ TEST(ControlFrameAdapter, AimToUsbBytesAfterHandshake) {
     EXPECT_EQ(control->type, 0x20u);
     EXPECT_NEAR(read_float_le(control->payload, 20),
                 static_cast<float>(3.14159265358979323846 / 4.0), 1e-4f);
-#else
-    // Release：控制安全闸编译期关闭，queue 必须拒绝（不下发任何 CONTROL）。
-    EXPECT_FALSE(diesel_vision_backend::queue_gimbal_command(link, command, ready_attitude(), 3));
-#endif
 
     port.close();
     ::close(master);

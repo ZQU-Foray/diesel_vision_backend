@@ -160,6 +160,9 @@ void NativeControlLoop::run() {
                 }
             }
             const bool valid_goal = goal_.valid;
+            // 平台安全闸：Release 平台库恒 false（set_control_enabled 是空实现）。
+            // active 保持「瞄准有效且已武装」的语义；是否真能下发由 control_enabled 决定。
+            feedback_.control_enabled = link_.control_enabled();
             const bool active = feedback_.armed && feedback_.ready && valid_goal;
             if (active) {
                 if (!was_active)
@@ -181,6 +184,14 @@ void NativeControlLoop::run() {
                     ++feedback_.queued_controls;
                     feedback_.sent = previous;
                     next_tx = now + .01;
+                    feedback_.error.clear();
+                } else {
+                    // 失败原因镜像平台侧：闸关闭（Release 平台恒如此）或链路忙。
+                    // 不写这条的话，外部只能看到 active=true 而 queued_controls 不涨，无从诊断。
+                    feedback_.error = feedback_.control_enabled
+                                          ? "queue_control rejected: link busy"
+                                          : "queue_control rejected: control gate disabled "
+                                            "(platform built Release)";
                 }
             } else if (!feedback_.active && was_active) {
                 ++feedback_.command_interruptions; // 真正的控制中断 供可用率统计
