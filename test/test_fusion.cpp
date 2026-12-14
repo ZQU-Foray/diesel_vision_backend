@@ -17,6 +17,9 @@ Observation make(int armor_id, double x, double z, double stamp, ObservationSour
     observation.source = source;
     observation.target_class = target_class;
     observation.confidence = confidence;
+    // pose_valid 默认 false（漏填即不可用）。本 helper 造的是「PnP 已解出」的观测，
+    // 显式置 true，否则会被融合层按位置不可用丢弃。
+    observation.pose_valid = true;
     return observation;
 }
 

@@ -91,6 +91,7 @@ TEST(NativeControlLoop, CppUsbHandshakeObserveStartExpireRecoverStopWithoutFire)
                     observation.xyz_camera = Eigen::Vector3d(-.3, -.1, 3.83);
                     observation.normal_camera = Eigen::Vector3d(0, 0, 1);
                     observation.normal_valid = true;
+                    observation.pose_valid = true; // 默认 false（漏填即不可用）
                     const double frame_stamp = now_s() - .01;
                     const auto result = pipeline.process_observations(
                         {observation}, frame_stamp, now_s(), control.feedback().history);

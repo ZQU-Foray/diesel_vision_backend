@@ -17,6 +17,7 @@ std::vector<Observation> frame() {
     // 前端在相机系给出的板面法向，已做过多解判定
     o.normal_camera = Eigen::Vector3d(0, 0, 1);
     o.normal_valid = true;
+    o.pose_valid = true; // 默认 false（漏填即不可用），此处造的是已解出位置的观测
     return {o};
 }
 std::vector<AttitudeSample> history(double t,

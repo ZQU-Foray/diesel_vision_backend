@@ -50,7 +50,9 @@ struct Observation {
     /// 与 normal_valid 是两层独立口径，互不推导：pose_valid=true 且 normal_valid=false
     /// 表示「知道在哪但不知道朝哪」（PnP 镜像歧义等法向退化），下游应按
     /// 「位置可用、朝向不可信」降级使用，不得因为 normal_valid=false 连位置一起丢。
-    bool pose_valid = true;
+    /// 默认 **false**：适配层漏填时必须按「位置不可用」处理，不能默认可信。
+    /// （前端 C++ 侧同样默认 false，两侧口径一致。）
+    bool pose_valid = false;
 };
 
 } // namespace diesel_vision_backend

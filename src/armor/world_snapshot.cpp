@@ -13,6 +13,13 @@ int missed_frames_of(const TrackerResult& result) {
 
 } // namespace
 
+/// 快照置信度口径（body / 头注释 / 实现三处必须一致）：
+///   Lost      -> 0.0   丢失，不得作为可开火目标
+///   Detecting -> 0.5   帧数不足确认，上限 0.5
+///   TempLost  -> 0.2   短时丢帧，保留但强衰减（**不是 0**）
+///   Tracking  -> 1.0   当前状态机下 Tracking 恒 missed_frames==0，
+///                      故下方按 missed_frames 的衰减分支**实际不可达**；
+///                      保留它是为了将来把「短时丢帧仍算 Tracking」做进状态机。
 double track_confidence(TrackerState state, int missed_frames, int max_missed_frames) {
     if (state == TrackerState::Lost) {
         return 0.0;
