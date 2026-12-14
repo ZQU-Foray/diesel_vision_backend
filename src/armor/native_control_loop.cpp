@@ -89,7 +89,9 @@ void NativeControlLoop::run() {
         try {
             const auto state = link_.step(ms);
             std::lock_guard<std::mutex> lock(mutex_);
-            feedback_.error.clear();
+            // 不在每轮开头清 error：控制环 1ms 一轮，若每轮清空，外部轮询几乎读不到
+            // 任何错误（尤其「闸关闭导致一族控制发不出去」这种持续状态）。
+            // 改为：成功下发时清空、失败/异常时写入，错误会保留到恢复为止。
             feedback_.link_state = state;
             feedback_.status = link_.latest_status();
             if (feedback_.status &&
