@@ -133,12 +133,14 @@ TEST(NativeControlLoop, CppUsbHandshakeObserveStartExpireRecoverStopWithoutFire)
             ASSERT_FALSE(controls.empty());
             EXPECT_EQ(controls.back().payload[6], 0);
         }
-        EXPECT_TRUE(pump_until([&] { return control.feedback().active; }, 5.0)); // 新图像可恢复
+        // 10s 而非 5s：CI 共享型 runner 上单轮 pump 可能被拖到 20ms+，5s 只剩几百轮，
+        // 曾出现「本地必过、CI 偶发超时」的假失败（2026-12-14 实测一次）。
+        EXPECT_TRUE(pump_until([&] { return control.feedback().active; }, 10.0)); // 新图像可恢复
         fault = true;
         EXPECT_TRUE(pump_until([&] { return !control.feedback().ready; }, 2.0));
         EXPECT_FALSE(control.feedback().active);
         fault = false;
-        EXPECT_TRUE(pump_until([&] { return control.feedback().active; }, 5.0));
+        EXPECT_TRUE(pump_until([&] { return control.feedback().active; }, 10.0));
         control.arm(false);
         EXPECT_TRUE(pump_until([&] { return !control.feedback().active; }, 2.0));
         EXPECT_FALSE(control.feedback().armed);
