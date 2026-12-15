@@ -209,6 +209,9 @@ void NativeControlLoop::run() {
                     continue;
                 }
                 ++feedback_.queued_controls;
+                // 撤销已排队成功：清掉上一轮可能留下的 "waiting to queue withdraw"，
+                // 否则 error 会一直挂到下次成功下发控制为止（误报）。
+                feedback_.error.clear();
             }
             was_active = feedback_.active;
         } catch (const std::exception& error) {
