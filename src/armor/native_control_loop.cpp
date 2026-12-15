@@ -80,12 +80,14 @@ std::vector<AttitudeSample> NativeControlLoop::history_since(double from_s) cons
 }
 void NativeControlLoop::run() {
     bool was_active = false;
+    bool withdraw_pending = false; // 已进入撤销态、但撤销帧尚未成功入队（跨轮次保持）
     double next_tx = 0., last_advance = monotonic_s(), last_status = -1.;
     std::optional<std::uint32_t> last_sample, last_status_uptime;
     WorldAimResult previous;
     while (!stop_) {
         const double now = monotonic_s();
         const auto ms = static_cast<std::uint64_t>(now * 1000.);
+        bool withdraw_retry = false;
         try {
             const auto state = link_.step(ms);
             std::lock_guard<std::mutex> lock(mutex_);
@@ -196,24 +198,37 @@ void NativeControlLoop::run() {
                                             "(platform built Release)";
                 }
             } else if (!feedback_.active && was_active) {
-                ++feedback_.command_interruptions; // 真正的控制中断 供可用率统计
+                if (!withdraw_pending) {
+                    ++feedback_
+                          .command_interruptions; // 真正的控制中断 供可用率统计（每次中断只计一次）
+                    withdraw_pending = true;
+                }
                 diesel::platform::link::ControlSnapshot withdraw;
                 withdraw.source = 2;
                 withdraw.mode = 7;
                 withdraw.flags = 0;
                 withdraw.validity_hint_ms = 100;
                 if (!link_.queue_control(withdraw, ms)) {
-                    // 本次队列忙就保留待撤销状态 下轮重试 固件100ms有效期仍独立保护
+                    // 本次队列忙就保留待撤销状态 下轮重试 固件100ms有效期仍独立保护。
+                    // 不在这里 sleep+continue：那是在持锁状态下每 1ms 抢一次锁，
+                    // 单核上会把发帧线程饿死 → 链路判超时 → 撤销永远入不了队（实测单核 5/5 失败）。
+                    // 改为仅跳过 was_active 更新（下一轮继续尝试撤销），退避用循环末尾已有的 1ms
+                    // sleep。
                     feedback_.error = "waiting to queue withdraw";
-                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
-                    continue;
+                    withdraw_retry = true;
+                } else {
+                    ++feedback_.queued_controls;
+                    // 撤销已排队成功：清掉上一轮可能留下的 "waiting to queue withdraw"，
+                    // 否则 error 会一直挂到下次成功下发控制为止（误报）。
+                    feedback_.error.clear();
+                    withdraw_pending = false;
                 }
-                ++feedback_.queued_controls;
-                // 撤销已排队成功：清掉上一轮可能留下的 "waiting to queue withdraw"，
-                // 否则 error 会一直挂到下次成功下发控制为止（误报）。
-                feedback_.error.clear();
             }
-            was_active = feedback_.active;
+            if (!withdraw_retry) {
+                was_active = feedback_.active;
+                if (feedback_.active)
+                    withdraw_pending = false;
+            }
         } catch (const std::exception& error) {
             std::lock_guard<std::mutex> lock(mutex_);
             feedback_.armed = feedback_.active = feedback_.ready = false;
