@@ -1,10 +1,10 @@
-#ifndef FORAY_AUTO_AIM_NATIVE_CONTROL_LOOP_HPP
-#define FORAY_AUTO_AIM_NATIVE_CONTROL_LOOP_HPP
+#ifndef DIESEL_VISION_BACKEND_ARMOR_NATIVE_CONTROL_LOOP_HPP
+#define DIESEL_VISION_BACKEND_ARMOR_NATIVE_CONTROL_LOOP_HPP
 
 #include "diesel/platform/link/robolink_host_link.hpp"
 #include "diesel/platform/link/usb_cdc_port.hpp"
-#include "diesel_vision_backend/aim_pipeline.hpp"
-#include "diesel_vision_backend/freshness_policy.hpp"
+#include "diesel_vision_backend/armor/aim_pipeline.hpp"
+#include "diesel_vision_backend/armor/freshness_policy.hpp"
 #include <atomic>
 #include <deque>
 #include <mutex>
@@ -15,6 +15,11 @@ namespace diesel_vision_backend {
 struct NativeControlFeedback {
     bool ready = false;
     bool armed = false;
+    /// 平台控制安全闸状态（RoboLinkHostLink::control_enabled）。
+    /// **注意**：该闸由平台库自身的构建类型决定——Release 构建下 set_control_enabled()
+    /// 是空实现、此值恒 false，此时即使 active=true 也不会真的下发控制帧。
+    /// 因此「是否会发控制」必须同时看 active && control_enabled，不能只看 active。
+    bool control_enabled = false;
     bool active = false;
     std::uint64_t queued_controls = 0; // 本机排队数量 不冒充电机执行次数
     diesel::platform::link::HostLinkState link_state =
@@ -25,10 +30,10 @@ struct NativeControlFeedback {
     std::vector<AttitudeSample> history;
     std::string error;
     // 时间门限统计 供回放分析 不代表精度评价
-    std::uint64_t submitted = 0;               ///< submit 调用次数
-    std::uint64_t rejected_clock_backward = 0; ///< 时间戳回退次数 真异常
-    std::uint64_t command_interruptions = 0;   ///< 控制 active→inactive 次数 真中断
-    std::uint64_t stale_events = 0; ///< 目标过期事件数 逐帧自然发生 仅诊断
+    std::uint64_t submitted = 0;                ///< submit 调用次数
+    std::uint64_t rejected_clock_backward = 0;  ///< 时间戳回退次数 真异常
+    std::uint64_t command_interruptions = 0;    ///< 控制 active→inactive 次数 真中断
+    std::uint64_t stale_events = 0;             ///< 目标过期事件数 逐帧自然发生 仅诊断
     StaleReason last_stale = StaleReason::None; ///< 最近一次被撤销的原因
 };
 

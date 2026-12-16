@@ -4,8 +4,26 @@
 
 视觉后端：多源融合 · 跟踪 · 瞄准解算（哨兵/步兵/英雄共用）
 
+单模型前端只识别兵种、不识局部板号时，`Observation.armor_id=-1`。
+融合层保留此类观测且不按 `-1` 合并不同目标；跟踪器随后按几何关联局部板号。
+`target_type` 单独承载哨兵/步兵/重装类别，不能复用板号。灯色 `Unknown` 不用于确认敌我。
+
 消费前端逐帧 `Observation` 与队友共享目标，**不关心来源**。跟踪环是硬实时。
 检测识别、PnP 与相机调试归 `diesel_vision_frontend`，本仓不链接 OpenCV / ONNX Runtime。
+
+### Observation 接口约束（前端/队友须遵守）
+
+- `armor_id`：**-1 未知**（单模型不识板号）/ **0..3** 已关联局部板号；其他值非法。融合层保留 -1 观测、不按 -1 合并不同目标，跟踪器按几何关联板号。
+- `target_type`：目标类别（0 哨兵 / 1 步兵 / 2 重装 / -1 未知），**与板号 armor_id 分离**。
+  未知/非法类别回落 **tracker 通用默认 profile**（`runtime_tracker_config` 的 radius/armor_count）。
+  注意语义：`resolve_target_type()` 对未知类别返回 `1` 作为**类别键**（`Tracker::valid()`
+  只接受 0..2），因此未知观测会与步兵观测互相关联；但当前 `TrackerConfig::init_profiles`
+  未配置，**所有类别共用同一 fallback 几何**，不存在「按步兵半径解算哨兵」的问题。
+  一旦按兵种配置 `init_profiles`，须同时把未知类别改为独立键（`-1`）并放宽 `valid()`，
+  否则未知观测会被当成步兵建轨 —— 该改动牵动关联逻辑与 `test_tracker` 期望，见 decision.md。
+- `armor_color`：灯色（0 蓝 / 1 红 / 2 Unknown），前端传入；**Unknown 不确认敌我**。
+- `confidence`：须落在 **[0,1]**，越界/非有限按非法拒收。
+- 板号不得当类别用；类别缺失不假装是步兵。
 
 ---
 
@@ -38,6 +56,38 @@ colcon build --symlink-install --cmake-args -DCMAKE_BUILD_TYPE=Release
 本仓不链接 OpenCV / ONNX Runtime：检测与 PnP 在前端完成。
 
 ## 接口
+
+### ⚠️ BREAKING：公共头路径迁移（本 PR 引入）
+
+15 个公共头从 `diesel_vision_backend/*.hpp` 迁到 `diesel_vision_backend/armor/*.hpp`，**不保留转发头**。
+下游按旧路径 `#include` 会**直接编译失败**，必须改成新路径：
+
+| 旧路径 | 新路径 |
+|---|---|
+| `diesel_vision_backend/aim_pipeline.hpp` | `diesel_vision_backend/armor/aim_pipeline.hpp` |
+| `diesel_vision_backend/aimer.hpp` | `diesel_vision_backend/armor/aimer.hpp` |
+| `diesel_vision_backend/control_frame_adapter.hpp` | `diesel_vision_backend/armor/control_frame_adapter.hpp` |
+| `diesel_vision_backend/freshness_policy.hpp` | `diesel_vision_backend/armor/freshness_policy.hpp` |
+| `diesel_vision_backend/fusion.hpp` | `diesel_vision_backend/armor/fusion.hpp` |
+| `diesel_vision_backend/gimbal_command.hpp` | `diesel_vision_backend/armor/gimbal_command.hpp` |
+| `diesel_vision_backend/native_control_loop.hpp` | `diesel_vision_backend/armor/native_control_loop.hpp` |
+| `diesel_vision_backend/observation.hpp` | `diesel_vision_backend/armor/observation.hpp` |
+| `diesel_vision_backend/sp_association.hpp` | `diesel_vision_backend/armor/sp_association.hpp` |
+| `diesel_vision_backend/target.hpp` | `diesel_vision_backend/armor/target.hpp` |
+| `diesel_vision_backend/target_candidate.hpp` | `diesel_vision_backend/armor/target_candidate.hpp` |
+| `diesel_vision_backend/tracked_aim.hpp` | `diesel_vision_backend/armor/tracked_aim.hpp` |
+| `diesel_vision_backend/tracker.hpp` | `diesel_vision_backend/armor/tracker.hpp` |
+| `diesel_vision_backend/world_aim_solver.hpp` | `diesel_vision_backend/armor/world_aim_solver.hpp` |
+| `diesel_vision_backend/world_snapshot.hpp` | `diesel_vision_backend/armor/world_snapshot.hpp` |
+
+### 控制要真下发，平台库必须是非 Release 构建
+
+`set_control_enabled()` 在 `diesel_platform_core` 里是 `#ifndef NDEBUG` 的调试开关。
+**Release 平台库下它是空实现、安全闸恒关**，`queue_control()` 一律返回 false。
+
+此时 `NativeControlFeedback.active` 仍可能为 true（表示「瞄准有效且已武装」），但**一帧控制都不会下发**。
+判断是否真在控制请用 `active && control_enabled`；被拒原因写在 `feedback.error`。
+要在实机上真正下发控制，需以调试构建安装 `diesel_platform_core`。
 
 ### 统一C++后端接口
 

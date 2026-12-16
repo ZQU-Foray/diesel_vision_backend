@@ -1,5 +1,9 @@
 # 目录结构说明
 
+`src/armor/fusion.cpp` 接收前端未知局部板号 `-1` 并分别保留观测；
+`src/armor/tracker.cpp` 后续按几何关联板号。契约见 `armor/observation.hpp`。
+
+
 ## 目录结构
 
 ```

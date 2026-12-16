@@ -1,5 +1,5 @@
-#include "diesel_vision_backend/tracker.hpp"
-#include "diesel_vision_backend/sp_association.hpp"
+#include "diesel_vision_backend/armor/tracker.hpp"
+#include "diesel_vision_backend/armor/sp_association.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -61,6 +61,7 @@ void Tracker::reset() {
     detected_frames_ = 0;
     missed_frames_ = 0;
     last_armor_id_ = -1;
+    last_color_ = ArmorColor::Unknown;
     updates_since_init_ = 0;
 }
 
@@ -93,6 +94,8 @@ TrackerResult Tracker::result(int associated_armor_id, int associated_observatio
         state_, std::nullopt, associated_armor_id, associated_observation_index, false, {}};
     // 有估计但本帧没有实测关联：目标只是预测，调用方必须能区分
     output.predicted_only = target_.has_value() && associated_observation_index < 0;
+    output.missed_frames = missed_frames_;
+    output.armor_color = last_color_;
     if (target_)
         output.target = target_->state();
     output.diagnostics = diagnostics_;
@@ -127,12 +130,17 @@ TrackerResult Tracker::step(const std::vector<ArmorTrackObservation>& observatio
             const auto& observation = observations[i];
             if (!valid(observation))
                 continue;
-            if (use_profiles && !config_.init_profiles[observation.robot_id])
+            // 防御：init_profiles 是长度 3 的数组，只接受已知类别下标 0..2。
+            // 当前 valid() 已拦住 robot_id < 0，此处再判一次，避免将来放宽 valid()
+            // （例如允许「类别未知」= -1）时出现 init_profiles[-1] 的越界 UB。
+            const bool known_type = observation.robot_id >= 0;
+            if (known_type && use_profiles && !config_.init_profiles[observation.robot_id])
                 continue;
             const TargetInitProfile fallback{config_.radius_m, config_.armor_count,
                                              config_.initial_covariance_diag};
-            const TargetInitProfile& profile =
-                use_profiles ? *config_.init_profiles[observation.robot_id] : fallback;
+            const TargetInitProfile& profile = (known_type && use_profiles)
+                                                   ? *config_.init_profiles[observation.robot_id]
+                                                   : fallback;
             // 第一块板暂定为局部 id=0；由它的朝向和半径反推车体中心。
             const Eigen::Vector3d offset(profile.radius_m * std::cos(observation.yaw),
                                          profile.radius_m * std::sin(observation.yaw), 0.0);
@@ -390,6 +398,7 @@ TrackerResult Tracker::step(const std::vector<ArmorTrackObservation>& observatio
         diagnostics_.secondary_center_correction_m =
             (target_->state().xyz - center_before_secondary).norm();
         last_armor_id_ = best_id;
+        last_color_ = best->color;
         ++updates_since_init_;
         missed_frames_ = 0;
         // 健康判据：半径被错误观测拖出合理区间时，轨迹已经不可用。
@@ -397,6 +406,13 @@ TrackerResult Tracker::step(const std::vector<ArmorTrackObservation>& observatio
         if (config_.radius_lower_m > 0.0 && config_.radius_upper_m > 0.0 &&
             !target_->radius_in_range(config_.radius_lower_m, config_.radius_upper_m)) {
             diagnostics_.reason = AssociationDiagnostics::Reason::RadiusOutOfRange;
+            reset();
+            last_stamp_s_ = stamp_s;
+            return result();
+        }
+        // NIS 一致性发散（参考 SP25）：滑动窗口野值比例 >= 0.4 → EKF 发散，重置目标。
+        if (target_->diverged()) {
+            diagnostics_.reason = AssociationDiagnostics::Reason::NisDiverged;
             reset();
             last_stamp_s_ = stamp_s;
             return result();

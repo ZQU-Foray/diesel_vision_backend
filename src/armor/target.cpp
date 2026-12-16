@@ -1,4 +1,4 @@
-#include "diesel_vision_backend/target.hpp"
+#include "diesel_vision_backend/armor/target.hpp"
 
 #include <cmath>
 
@@ -9,6 +9,13 @@ namespace {
 // 观测噪声 位置误差约 1cm → (0.01)² = 1e-4
 // 现在测试的相机不同 待新相机标定后替换为实测值
 constexpr double kMeasVar = 1e-4;
+
+// NIS 卡方门限（参考 SP25）：马氏距离超阈值判野值拒帧。
+// 临界值来自卡方分布 95% 分位：dof=3(xyz)=7.815，dof=4(xyz+yaw)=9.488。
+constexpr double kNisThreshold3 = 7.815;
+constexpr double kNisThreshold4 = 9.488;
+// 滑动窗口野值比例 >= 0.4 判 EKF 发散（SP25 同口径）。
+constexpr double kNisFailRatio = 0.4;
 
 double limit_rad(double angle) {
     while (angle > M_PI) {
@@ -156,9 +163,15 @@ void Target::update(const Eigen::Vector3d& xyz_measured, int armor_id) {
         h_jacobian(x_, armor_id); // 敏感度矩阵 状态改变一点 预测位置会变化多少
     const Eigen::Vector3d residual = xyz_measured - xyz_predicted; // 观测减去预测
     const Eigen::Matrix<double, 3, 3> R =
-        position_measurement_covariance(xyz_measured); // 观测噪声 重投影误差
-    const Eigen::Matrix<double, 11, 3> K =
-        P_ * H.transpose() * (H * P_ * H.transpose() + R).inverse(); // 跟一维的一样 计算k
+        position_measurement_covariance(xyz_measured);                // 观测噪声 重投影误差
+    const Eigen::Matrix<double, 3, 3> S = H * P_ * H.transpose() + R; // 新息协方差
+    const double nis = residual.transpose() * S.inverse() * residual; // 马氏距离 NIS
+    if (!std::isfinite(nis) || nis > kNisThreshold3) {
+        record_nis(true);
+        return; // 野值：卡方门限拒帧（dof=3 95%=7.815）
+    }
+    record_nis(false);
+    const Eigen::Matrix<double, 11, 3> K = P_ * H.transpose() * S.inverse();
     x_ += K * residual;
     x_[6] = limit_rad(x_[6]); // 上一步 角度有影响重新限制
     const Eigen::Matrix<double, 11, 11> I = Eigen::Matrix<double, 11, 11>::Identity();
@@ -178,12 +191,34 @@ void Target::update(const Eigen::Vector3d& xyz_measured, int armor_id, double ya
     Eigen::Matrix<double, 4, 4> R = Eigen::Matrix<double, 4, 4>::Zero();
     R.topLeftCorner<3, 3>() = scale * scale * position_measurement_covariance(xyz_measured);
     R(3, 3) = scale * scale * yaw_variance;
-    const Eigen::Matrix<double, 11, 4> K =
-        P_ * H.transpose() * (H * P_ * H.transpose() + R).inverse();
+    const Eigen::Matrix<double, 4, 4> S = H * P_ * H.transpose() + R;
+    const double nis = residual.transpose() * S.inverse() * residual;
+    if (!std::isfinite(nis) || nis > kNisThreshold4) {
+        record_nis(true);
+        return; // 野值：dof=4 95%=9.488
+    }
+    record_nis(false);
+    const Eigen::Matrix<double, 11, 4> K = P_ * H.transpose() * S.inverse();
     x_ += K * residual;
     x_[6] = limit_rad(x_[6]);
     const Eigen::Matrix<double, 11, 11> I = Eigen::Matrix<double, 11, 11>::Identity();
     P_ = (I - K * H) * P_ * (I - K * H).transpose() + K * R * K.transpose();
+}
+
+void Target::record_nis(bool failed) {
+    nis_failures_[nis_index_] = failed;
+    nis_index_ = (nis_index_ + 1) % kNisWindow;
+    if (nis_count_ < kNisWindow)
+        ++nis_count_;
+}
+
+bool Target::diverged() const {
+    if (nis_count_ < kNisWindow)
+        return false; // 窗口未满不判发散
+    int failures = 0;
+    for (bool f : nis_failures_)
+        failures += f ? 1 : 0;
+    return failures >= kNisFailRatio * kNisWindow;
 }
 
 // 位置观测协方差：沿视线方向（深度）与垂直视线方向（横向）分开给。

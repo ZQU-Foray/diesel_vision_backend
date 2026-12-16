@@ -1,4 +1,4 @@
-#include "diesel_vision_backend/native_control_loop.hpp"
+#include "diesel_vision_backend/armor/native_control_loop.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -31,6 +31,8 @@ NativeControlLoop::~NativeControlLoop() {
 void NativeControlLoop::arm(bool enabled) {
     std::lock_guard<std::mutex> lock(mutex_);
     feedback_.armed = enabled;
+    // 控制安全闸随 arm 开关：dev 平台 Release 下 set_control_enabled 为空实现（恒安全关闭）。
+    link_.set_control_enabled(enabled);
     goal_.valid = false; // 重新开启也必须等待本次的新目标
 }
 void NativeControlLoop::submit(WorldAimResult goal, double stamp, double rate) {
@@ -78,16 +80,20 @@ std::vector<AttitudeSample> NativeControlLoop::history_since(double from_s) cons
 }
 void NativeControlLoop::run() {
     bool was_active = false;
+    bool withdraw_pending = false; // 已进入撤销态、但撤销帧尚未成功入队（跨轮次保持）
     double next_tx = 0., last_advance = monotonic_s(), last_status = -1.;
     std::optional<std::uint32_t> last_sample, last_status_uptime;
     WorldAimResult previous;
     while (!stop_) {
         const double now = monotonic_s();
         const auto ms = static_cast<std::uint64_t>(now * 1000.);
+        bool withdraw_retry = false;
         try {
             const auto state = link_.step(ms);
             std::lock_guard<std::mutex> lock(mutex_);
-            feedback_.error.clear();
+            // 不在每轮开头清 error：控制环 1ms 一轮，若每轮清空，外部轮询几乎读不到
+            // 任何错误（尤其「闸关闭导致一族控制发不出去」这种持续状态）。
+            // 改为：成功下发时清空、失败/异常时写入，错误会保留到恢复为止。
             feedback_.link_state = state;
             feedback_.status = link_.latest_status();
             if (feedback_.status &&
@@ -101,9 +107,10 @@ void NativeControlLoop::run() {
                 const auto& a = attitude->attitude;
                 Eigen::Quaterniond q(a.quaternion_wxyz[0], a.quaternion_wxyz[1],
                                      a.quaternion_wxyz[2], a.quaternion_wxyz[3]);
-                pose_ready = a.attitude_valid && a.imu_state == 1 && q.coeffs().allFinite() &&
-                             std::abs(q.norm() - 1.) < .002 && ms >= attitude->received_at_ms &&
-                             ms - attitude->received_at_ms <= 100;
+                pose_ready =
+                    a.attitude_valid && a.imu_state == 1 && q.coeffs().allFinite() &&
+                    std::abs(q.norm() - 1.) < .002 && ms >= attitude->received_at_ms &&
+                    ms - attitude->received_at_ms <= freshness_.max_attitude_receive_age_ms;
                 if (pose_ready) {
                     q.normalize();
                     if (!last_sample || *last_sample != a.sample_time_us) {
@@ -157,6 +164,9 @@ void NativeControlLoop::run() {
                 }
             }
             const bool valid_goal = goal_.valid;
+            // 平台安全闸：Release 平台库恒 false（set_control_enabled 是空实现）。
+            // active 保持「瞄准有效且已武装」的语义；是否真能下发由 control_enabled 决定。
+            feedback_.control_enabled = link_.control_enabled();
             const bool active = feedback_.armed && feedback_.ready && valid_goal;
             if (active) {
                 if (!was_active)
@@ -178,23 +188,47 @@ void NativeControlLoop::run() {
                     ++feedback_.queued_controls;
                     feedback_.sent = previous;
                     next_tx = now + .01;
+                    feedback_.error.clear();
+                } else {
+                    // 失败原因镜像平台侧：闸关闭（Release 平台恒如此）或链路忙。
+                    // 不写这条的话，外部只能看到 active=true 而 queued_controls 不涨，无从诊断。
+                    feedback_.error = feedback_.control_enabled
+                                          ? "queue_control rejected: link busy"
+                                          : "queue_control rejected: control gate disabled "
+                                            "(platform built Release)";
                 }
             } else if (!feedback_.active && was_active) {
-                ++feedback_.command_interruptions; // 真正的控制中断 供可用率统计
+                if (!withdraw_pending) {
+                    ++feedback_
+                          .command_interruptions; // 真正的控制中断 供可用率统计（每次中断只计一次）
+                    withdraw_pending = true;
+                }
                 diesel::platform::link::ControlSnapshot withdraw;
                 withdraw.source = 2;
                 withdraw.mode = 7;
                 withdraw.flags = 0;
                 withdraw.validity_hint_ms = 100;
                 if (!link_.queue_control(withdraw, ms)) {
-                    // 本次队列忙就保留待撤销状态 下轮重试 固件100ms有效期仍独立保护
+                    // 本次队列忙就保留待撤销状态 下轮重试 固件100ms有效期仍独立保护。
+                    // 不在这里 sleep+continue：那是在持锁状态下每 1ms 抢一次锁，
+                    // 单核上会把发帧线程饿死 → 链路判超时 → 撤销永远入不了队（实测单核 5/5 失败）。
+                    // 改为仅跳过 was_active 更新（下一轮继续尝试撤销），退避用循环末尾已有的 1ms
+                    // sleep。
                     feedback_.error = "waiting to queue withdraw";
-                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
-                    continue;
+                    withdraw_retry = true;
+                } else {
+                    ++feedback_.queued_controls;
+                    // 撤销已排队成功：清掉上一轮可能留下的 "waiting to queue withdraw"，
+                    // 否则 error 会一直挂到下次成功下发控制为止（误报）。
+                    feedback_.error.clear();
+                    withdraw_pending = false;
                 }
-                ++feedback_.queued_controls;
             }
-            was_active = feedback_.active;
+            if (!withdraw_retry) {
+                was_active = feedback_.active;
+                if (feedback_.active)
+                    withdraw_pending = false;
+            }
         } catch (const std::exception& error) {
             std::lock_guard<std::mutex> lock(mutex_);
             feedback_.armed = feedback_.active = feedback_.ready = false;
