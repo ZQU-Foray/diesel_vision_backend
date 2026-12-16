@@ -98,4 +98,44 @@ endif()
 
 ament_export_dependencies(Eigen3 diesel_platform_core)
 
+# ---- 跨前后端工具（可选，后端 L4 向下依赖 L3 前端） ----
+# 联调桥 / 自动瞄准入口原先放在 diesel_vision_frontend（L3）里引用本仓（L4），
+# 违反分层依赖方向；迁入本仓后依赖方向为 L4 -> L3，方向合法。
+find_package(diesel_vision_frontend QUIET)
+find_path(MVS_INCLUDE_DIR MvCameraControl.h HINTS /opt/MVS/include $ENV{MVS_HOME}/include)
+find_library(MVS_LIBRARY MvCameraControl HINTS /opt/MVS/lib/64 $ENV{MVS_HOME}/lib/64)
+if(diesel_vision_frontend_FOUND)
+  get_target_property(_vision_frontend_link_libs
+      diesel_vision_frontend::diesel_vision_frontend INTERFACE_LINK_LIBRARIES)
+  set(_vision_frontend_onnx_dir "")
+  foreach(_lib IN LISTS _vision_frontend_link_libs)
+    if(_lib MATCHES "libonnxruntime\\.so")
+      get_filename_component(_vision_frontend_onnx_dir "${_lib}" DIRECTORY)
+    endif()
+  endforeach()
+  add_executable(diesel_vision_backend_bridge tools/backend_bridge.cpp)
+  target_link_libraries(diesel_vision_backend_bridge PRIVATE
+      ${PROJECT_NAME} diesel_vision_frontend::diesel_vision_frontend)
+  target_compile_options(diesel_vision_backend_bridge PRIVATE -Wno-deprecated-declarations)
+  set_target_properties(diesel_vision_backend_bridge PROPERTIES
+      INSTALL_RPATH "${_vision_frontend_onnx_dir}")
+  install(TARGETS diesel_vision_backend_bridge RUNTIME DESTINATION lib/${PROJECT_NAME})
+else()
+  message(STATUS "vision tools: 未找到 diesel_vision_frontend，跳过 backend_bridge/auto_aim")
+endif()
+
+if(diesel_vision_frontend_FOUND AND MVS_INCLUDE_DIR AND MVS_LIBRARY)
+  add_executable(diesel_vision_backend_auto_aim tools/auto_aim.cpp)
+  target_include_directories(diesel_vision_backend_auto_aim PRIVATE
+      ${MVS_INCLUDE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/tools)
+  target_link_libraries(diesel_vision_backend_auto_aim PRIVATE
+      ${PROJECT_NAME} diesel_vision_frontend::diesel_vision_frontend ${MVS_LIBRARY})
+  target_compile_options(diesel_vision_backend_auto_aim PRIVATE -Wno-deprecated-declarations)
+  get_filename_component(_vision_autoaim_mvs_dir "${MVS_LIBRARY}" DIRECTORY)
+  set_target_properties(diesel_vision_backend_auto_aim PROPERTIES
+      INSTALL_RPATH "${_vision_autoaim_mvs_dir};${_vision_frontend_onnx_dir}"
+      BUILD_RPATH "${_vision_autoaim_mvs_dir};${_vision_frontend_onnx_dir}")
+  install(TARGETS diesel_vision_backend_auto_aim RUNTIME DESTINATION lib/${PROJECT_NAME})
+endif()
+
 ament_package()
