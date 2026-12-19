@@ -28,22 +28,18 @@ TrajectorySolution solve_trajectory(double bullet_speed_m_s, double horizontal_d
         return {};
 
     const double root = std::sqrt(discriminant);
-    const double pitch1 = std::atan((-b + root) / (2.0 * a));
-    const double pitch2 = std::atan((-b - root) / (2.0 * a));
-    const double time1 = horizontal_distance_m / (bullet_speed_m_s * std::cos(pitch1));
-    const double time2 = horizontal_distance_m / (bullet_speed_m_s * std::cos(pitch2));
+    const double pitch_up1 = std::atan((-b + root) / (2.0 * a));
+    const double pitch_up2 = std::atan((-b - root) / (2.0 * a));
+    const double time1 = horizontal_distance_m / (bullet_speed_m_s * std::cos(pitch_up1));
+    const double time2 = horizontal_distance_m / (bullet_speed_m_s * std::cos(pitch_up2));
     if (!std::isfinite(time1) || !(time1 > 0.0) || !std::isfinite(time2) || !(time2 > 0.0))
         return {};
 
     TrajectorySolution result;
     result.solvable = true;
-    if (time1 <= time2) {
-        result.pitch_up_rad = pitch1;
-        result.flight_time_s = time1;
-    } else {
-        result.pitch_up_rad = pitch2;
-        result.flight_time_s = time2;
-    }
+    const double pitch_up = time1 <= time2 ? pitch_up1 : pitch_up2;
+    result.pitch_rad = -pitch_up; // 全队约定：俯仰向下为正，与物理计算的抬头角相反
+    result.flight_time_s = time1 <= time2 ? time1 : time2;
     return result;
 }
 
