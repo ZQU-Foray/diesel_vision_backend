@@ -147,6 +147,7 @@ struct TrackerResult {
     int missed_frames = 0;                        ///< 连续未命中帧数（供置信度衰减）
     ArmorColor armor_color = ArmorColor::Unknown; ///< 最近关联观测的灯色
     AssociationDiagnostics diagnostics;           ///< 仅供离线排障，不可直接作为控制可信度
+    std::uint32_t track_id = 0;                   ///< 稳定轨迹号；0 表示当前没有轨迹
 };
 
 /// 单目标跟踪核心；调用者负责敌我过滤、坐标转换和图像/姿态时间对齐。
@@ -183,6 +184,8 @@ class Tracker {
     ArmorColor last_color_ = ArmorColor::Unknown;
     int updates_since_init_ = 0; ///< 建轨/重建后成功更新次数，用于门限放宽
     AssociationDiagnostics diagnostics_;
+    std::uint32_t track_id_ = 0;      ///< 当前轨迹的稳定编号；无轨迹时为 0
+    std::uint32_t next_track_id_ = 1; ///< 下一条新轨迹的编号；0 保留为无效
 };
 
 } // namespace diesel_vision_backend
