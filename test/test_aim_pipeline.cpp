@@ -1,6 +1,8 @@
 #include "diesel_vision_backend/armor/aim_pipeline.hpp"
 #include <gtest/gtest.h>
 
+#include <stdexcept>
+
 using namespace diesel_vision_backend;
 namespace {
 HandEyeCalibration handeye() {
@@ -196,6 +198,31 @@ TEST(AimPipeline, SnapshotOnlyCarriesConfirmedTracks) {
     EXPECT_TRUE(confirmed.snapshot.valid);
     ASSERT_EQ(confirmed.snapshot.tracks.size(), 1U);
     EXPECT_EQ(confirmed.snapshot.tracks.front().armor_id, 0);
+}
+
+TEST(AimPipeline, BallisticModeUsesGravitySolver) {
+    AimPipelineConfig c;
+    c.tracker = runtime_tracker_config(.17, .25);
+    c.use_ballistic = true;
+    c.bullet_speed_m_s = 23.0;
+    AimPipeline p(handeye(), c);
+    AimPipelineResult r;
+    for (int i = 0; i < 20; ++i) {
+        const double t = 10. + i * .01;
+        r = p.process_observations(frame(), t, t + .02, history(t));
+    }
+    ASSERT_TRUE(r.valid);
+    EXPECT_GT(r.angles.flight_time_s, 0.0);
+    EXPECT_LT(r.angles.pitch_rad, 0.0); // 目标与枪口等高时仍须上抬，俯仰向下为正
+    EXPECT_GE(r.angles.selected_armor_id, 0);
+    EXPECT_EQ(r.selected_plate, r.angles.selected_armor_id);
+}
+
+TEST(AimPipeline, BallisticModeRequiresPositiveBulletSpeed) {
+    AimPipelineConfig c;
+    c.use_ballistic = true;
+    c.bullet_speed_m_s = 0.0;
+    EXPECT_THROW(AimPipeline p(handeye(), c), std::invalid_argument);
 }
 
 TEST(AimPipeline, RateLimitsAndRejectsInvalidValues) {

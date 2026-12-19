@@ -46,7 +46,9 @@ enum class AimBackend { DirectPnP, TrackerEkf };
 struct AimPipelineConfig {
     TrackerConfig tracker;
     AimBackend backend = AimBackend::TrackerEkf;
-    double prediction_s = 0.0; // 显式实验提前量 不暗中添加未知延迟或飞行时间
+    double prediction_s = 0.0;     // 显式实验提前量 不暗中添加未知延迟或飞行时间
+    bool use_ballistic = false;    // 使用抛体弹道 + 迭代飞行时间；false 为原直瞄
+    double bullet_speed_m_s = 0.0; // use_ballistic=true 时必须 > 0
     // TempLost 期间的保持窗口：<=0 表示按 tracker.max_missed_frames × 20 ms 自动推导，
     // 避免固定 80 ms 比 max_missed_frames 先失效（Q-35 实测 60% 丢帧下 54/59 失效帧属此类）。
     double predicted_hold_s = -1.0;

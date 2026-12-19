@@ -84,6 +84,9 @@ AimPipeline::AimPipeline(HandEyeCalibration handeye, AimPipelineConfig config)
 void AimPipeline::configure(AimPipelineConfig config) {
     if (!std::isfinite(config.prediction_s) || config.prediction_s < 0 || config.prediction_s > .2)
         throw std::invalid_argument("prediction must be 0..200ms");
+    if (config.use_ballistic &&
+        (!std::isfinite(config.bullet_speed_m_s) || !(config.bullet_speed_m_s > 0.0)))
+        throw std::invalid_argument("ballistic mode requires positive bullet speed");
     config_ = config;
     tracker_ = Tracker(config.tracker);
     previous_selected_ = -1;
@@ -205,11 +208,17 @@ AimPipelineResult AimPipeline::process_observations(std::vector<Observation> obs
         request.armor_id = selection.armor_id;
         request.observation_stamp_s = stamp;
         request.prediction_s = config_.prediction_s;
-        result.angles = DirectWorldAimSolver().solve(request);
+        request.bullet_speed_m_s = config_.bullet_speed_m_s;
+        if (config_.use_ballistic)
+            result.angles = BallisticWorldAimSolver().solve(request);
+        else
+            result.angles = DirectWorldAimSolver().solve(request);
         result.valid = result.angles.valid;
-        result.selected_plate = selection.armor_id;
+        result.selected_plate = result.angles.selected_armor_id >= 0
+                                    ? result.angles.selected_armor_id
+                                    : selection.armor_id;
         if (result.valid)
-            previous_selected_ = selection.armor_id;
+            previous_selected_ = result.selected_plate;
     }
     // P2-3：快照已在 tracker 分支构建（选板失败也产出），此处不再重复计算。
     if (!result.valid || std::abs(result.angles.pitch_rad) >= 70. * M_PI / 180.) {

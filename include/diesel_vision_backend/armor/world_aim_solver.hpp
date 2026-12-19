@@ -20,6 +20,8 @@ struct WorldAimResult {
     double yaw_rad = 0.0;   // 左正
     double pitch_rad = 0.0; // 下正
     bool valid = false;
+    int selected_armor_id = -1; // 解算时选中的局部板号；-1 表示未选
+    double flight_time_s = 0.0; // 弹道飞行时间；直瞄为 0
 };
 
 /// 直瞄与队友弹道的离线测试边界 不负责串口和开火
@@ -30,8 +32,14 @@ class WorldAimSolver {
     virtual WorldAimResult solve(const WorldAimRequest& request) const = 0;
 };
 
-/// 当前只做几何直瞄 不实现弹道补偿 队友另写实现后通过上面的接口测试
+/// 当前只做几何直瞄 不实现弹道补偿
 class DirectWorldAimSolver final : public WorldAimSolver {
+  public:
+    WorldAimResult solve(const WorldAimRequest& request) const override;
+};
+
+/// 抛体弹道瞄准：弹速参与重力补偿，迭代预测目标在飞行时间后的位置与飞行时间。
+class BallisticWorldAimSolver final : public WorldAimSolver {
   public:
     WorldAimResult solve(const WorldAimRequest& request) const override;
 };
