@@ -25,6 +25,7 @@ add_library(${PROJECT_NAME} SHARED
     src/armor/target.cpp
     src/armor/tracker.cpp
     src/armor/ballistics.cpp
+    src/armor/shooter.cpp
     src/armor/sp_association.cpp
     src/armor/tracked_aim.cpp
     src/armor/world_aim_solver.cpp
@@ -86,6 +87,12 @@ if(BUILD_TESTING)
 
     ament_add_gtest(test_ballistics test/test_ballistics.cpp)
     target_link_libraries(test_ballistics ${PROJECT_NAME})
+
+    ament_add_gtest(test_shooter test/test_shooter.cpp)
+    target_link_libraries(test_shooter ${PROJECT_NAME})
+
+    ament_add_gtest(test_fire_simulation test/test_fire_simulation.cpp)
+    target_link_libraries(test_fire_simulation ${PROJECT_NAME})
 
     ament_add_gtest(test_sp_association test/test_sp_association.cpp)
     target_link_libraries(test_sp_association ${PROJECT_NAME})
