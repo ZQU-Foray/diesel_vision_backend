@@ -18,6 +18,12 @@ TEST(TargetType, FallsBackToInfantryWhenUnknown) {
     EXPECT_EQ(be::resolve_target_type(o), 1);
 }
 
+TEST(TargetType, ResolvesHeavyExplicitValue) {
+    be::Observation o;
+    o.target_type = 2;
+    EXPECT_EQ(be::resolve_target_type(o), 2);
+}
+
 TEST(TargetType, ClampsInvalidExplicitValue) {
     be::Observation o;
     o.target_type = 7;
