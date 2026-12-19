@@ -8,6 +8,7 @@ namespace {
 TrackerResult tracked_result(TrackerState state, int armor_id, bool predicted_only = false) {
     TrackerResult result;
     result.state = state;
+    result.track_id = 7;
     result.associated_armor_id = armor_id;
     result.predicted_only = predicted_only;
     TargetState target;
@@ -34,6 +35,7 @@ TEST(WorldSnapshot, TrackingExposesPositionVelocityAndState) {
     ASSERT_TRUE(snapshot.valid);
     ASSERT_EQ(snapshot.tracks.size(), 1U);
     const SnapshotTrack& track = snapshot.tracks.front();
+    EXPECT_EQ(track.track_id, 7U);
     EXPECT_EQ(track.armor_id, 2);
     EXPECT_DOUBLE_EQ(track.xyz_world.x(), 1.0);
     EXPECT_DOUBLE_EQ(track.velocity_world.x(), 0.5);

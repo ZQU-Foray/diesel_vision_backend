@@ -1,6 +1,7 @@
 #ifndef DIESEL_VISION_BACKEND_WORLD_SNAPSHOT_HPP
 #define DIESEL_VISION_BACKEND_WORLD_SNAPSHOT_HPP
 
+#include <cstdint>
 #include <vector>
 
 #include "diesel_vision_backend/armor/tracker.hpp"
@@ -10,6 +11,7 @@ namespace diesel_vision_backend {
 /// 快照里的单条轨迹。字段与 diesel_interfaces/protocol/vision.yaml 的 TrackedTarget 对应；
 /// 世界系位置/速度是后端已经做过手眼与姿态变换后的结果。
 struct SnapshotTrack {
+    std::uint32_t track_id = 0;                               ///< 稳定轨迹号；0 表示无效
     int armor_id = -1;                                        ///< 当前瞄准的装甲板；-1 表示未选板
     Eigen::Vector3d xyz_world = Eigen::Vector3d::Zero();      ///< 世界系位置，米
     Eigen::Vector3d velocity_world = Eigen::Vector3d::Zero(); ///< 世界系速度，米每秒

@@ -63,6 +63,7 @@ void Tracker::reset() {
     last_armor_id_ = -1;
     last_color_ = ArmorColor::Unknown;
     updates_since_init_ = 0;
+    track_id_ = 0;
 }
 
 bool Tracker::valid(const ArmorTrackObservation& observation) const {
@@ -96,6 +97,7 @@ TrackerResult Tracker::result(int associated_armor_id, int associated_observatio
     output.predicted_only = target_.has_value() && associated_observation_index < 0;
     output.missed_frames = missed_frames_;
     output.armor_color = last_color_;
+    output.track_id = track_id_;
     if (target_)
         output.target = target_->state();
     output.diagnostics = diagnostics_;
@@ -147,6 +149,9 @@ TrackerResult Tracker::step(const std::vector<ArmorTrackObservation>& observatio
             target_.emplace(observation.xyz + offset, observation.yaw, profile.radius_m,
                             profile.initial_covariance_diag, profile.armor_count);
             apply_noise_model(*target_);
+            track_id_ = next_track_id_;
+            if (++next_track_id_ == 0)
+                next_track_id_ = 1;
             // 同帧若还能看到另一块"异奇偶"的板，直接解析算出高低差：
             // h = z(奇号板) - z(偶号板)。只靠滤波器等 1/3 号板被选中才更新，
             // 在"每帧只看到一块板"的场景里可能永远等不到（模拟器实测 h 恒为 0）。
