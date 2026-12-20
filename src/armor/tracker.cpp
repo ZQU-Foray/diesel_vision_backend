@@ -98,6 +98,7 @@ TrackerResult Tracker::result(int associated_armor_id, int associated_observatio
     output.missed_frames = missed_frames_;
     output.armor_color = last_color_;
     output.track_id = track_id_;
+    output.target_type = robot_id_;
     if (target_)
         output.target = target_->state();
     output.diagnostics = diagnostics_;

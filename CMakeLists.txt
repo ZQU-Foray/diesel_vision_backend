@@ -4,6 +4,9 @@ project(diesel_vision_backend)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+option(DIESEL_VISION_BUILD_ROS_SHELL
+    "Build optional ROS 2 backend shell (sentry)" ON)
+
 # 构建类型：未指定时默认 Release，与 CI（-DCMAKE_BUILD_TYPE=Release）保持一致。
 # 原因：空 CMAKE_BUILD_TYPE 既不定义 NDEBUG 也不加 -O2，会让 test_native_control_loop /
 # test_control_frame_adapter 里 #ifndef NDEBUG 的分支按「安全闸开启」期望下发控制帧，
@@ -136,6 +139,31 @@ if(diesel_vision_frontend_FOUND AND MVS_INCLUDE_DIR AND MVS_LIBRARY)
       INSTALL_RPATH "${_vision_autoaim_mvs_dir};${_vision_frontend_onnx_dir}"
       BUILD_RPATH "${_vision_autoaim_mvs_dir};${_vision_frontend_onnx_dir}")
   install(TARGETS diesel_vision_backend_auto_aim RUNTIME DESTINATION lib/${PROJECT_NAME})
+endif()
+
+# ROS 薄壳（可选）：核心库保持去 ROS；仅当 ROS 2 与 onboard 消息包可用时构建。
+if(DIESEL_VISION_BUILD_ROS_SHELL)
+  find_package(rclcpp QUIET)
+  find_package(rclcpp_components QUIET)
+  find_package(std_msgs QUIET)
+  find_package(geometry_msgs QUIET)
+  find_package(diesel_ros_interfaces_onboard QUIET)
+  if(rclcpp_FOUND AND rclcpp_components_FOUND AND std_msgs_FOUND AND geometry_msgs_FOUND
+     AND diesel_ros_interfaces_onboard_FOUND)
+    add_library(vision_backend_component SHARED ros/backend_node.cpp)
+    target_include_directories(vision_backend_component PRIVATE ${EIGEN3_INCLUDE_DIR})
+    target_link_libraries(vision_backend_component ${PROJECT_NAME})
+    ament_target_dependencies(vision_backend_component
+        rclcpp rclcpp_components std_msgs geometry_msgs diesel_ros_interfaces_onboard)
+    rclcpp_components_register_node(vision_backend_component
+        PLUGIN "diesel_vision_backend_ros::VisionBackendNode"
+        EXECUTABLE vision_backend_node)
+    install(TARGETS vision_backend_component
+        ARCHIVE DESTINATION lib LIBRARY DESTINATION lib RUNTIME DESTINATION bin)
+    message(STATUS "vision_backend ROS 薄壳已启用")
+  else()
+    message(STATUS "ROS 2 / onboard 消息包未找到：跳过 vision_backend ROS 薄壳")
+  endif()
 endif()
 
 ament_package()

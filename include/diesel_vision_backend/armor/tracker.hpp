@@ -148,6 +148,7 @@ struct TrackerResult {
     ArmorColor armor_color = ArmorColor::Unknown; ///< 最近关联观测的灯色
     AssociationDiagnostics diagnostics;           ///< 仅供离线排障，不可直接作为控制可信度
     std::uint32_t track_id = 0;                   ///< 稳定轨迹号；0 表示当前没有轨迹
+    int target_type = -1;                         ///< 目标类别 -1 未知 / 0 哨兵 / 1 步兵 / 2 重装
 };
 
 /// 单目标跟踪核心；调用者负责敌我过滤、坐标转换和图像/姿态时间对齐。
