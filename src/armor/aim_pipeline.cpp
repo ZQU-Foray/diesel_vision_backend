@@ -154,16 +154,18 @@ AimPipelineResult AimPipeline::process_observations(std::vector<Observation> obs
         const Eigen::Vector3d world =
             (*q) * (handeye_.rotation * observation.xyz_camera + handeye_.translation_m);
         direct.push_back(world);
-        if (!observation.normal_valid || !observation.normal_camera.allFinite())
-            continue;
-        const Eigen::Vector3d normal = (*q) * (handeye_.rotation * observation.normal_camera);
-        if (!normal.allFinite() || std::hypot(normal.x(), normal.y()) < 1e-6)
-            continue;
-        // Q-36：板号与目标类别分离；类别缺省按步兵先验，避免整条观测被 valid() 拒掉。
-        // 前端法向朝外；Tracker/Target 的 yaw 约定指向“板→车心”，入层取反。
-        const Eigen::Vector3d inward = -normal;
-        tracked_observations.push_back({world, std::atan2(inward.y(), inward.x()),
-                                        resolve_target_type(observation), observation.armor_color});
+        double yaw = std::atan2(world.y(), world.x());
+        if (observation.normal_valid && observation.normal_camera.allFinite()) {
+            const Eigen::Vector3d normal = (*q) * (handeye_.rotation * observation.normal_camera);
+            if (normal.allFinite() && std::hypot(normal.x(), normal.y()) >= 1e-6) {
+                // 前端法向朝外；Tracker/Target 的 yaw 约定指向“板→车心”，入层取反。
+                const Eigen::Vector3d inward = -normal;
+                yaw = std::atan2(inward.y(), inward.x());
+            }
+        }
+        // 法向不可信时按 SP25 同样退化为“装甲板正对自车”，用视线方位角建轨。
+        tracked_observations.push_back(
+            {world, yaw, resolve_target_type(observation), observation.armor_color});
     }
     result.world_observation_count = static_cast<int>(tracked_observations.size());
     if (config_.backend == AimBackend::DirectPnP) {
