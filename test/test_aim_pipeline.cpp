@@ -64,15 +64,15 @@ TEST(AimPipeline, GeometryTransformAppliedExactlyOnce) {
     ASSERT_TRUE(r.valid);
     EXPECT_NEAR(r.angles.yaw_rad, M_PI / 2., 1e-6);
 }
-TEST(AimPipeline, AmbiguousOrientationRejectedForTrackerButPositionUsableInDirectMode) {
+TEST(AimPipeline, AmbiguousOrientationFallsBackToLineOfSightForTracker) {
     auto v = frame();
     v[0].normal_valid = false;
     AimPipelineConfig c;
     c.tracker = runtime_tracker_config(.17, .25);
     AimPipeline p(handeye(), c);
     auto r = p.process_observations(v, 10., 10.02, history(10.));
-    EXPECT_FALSE(r.valid);
-    EXPECT_EQ(r.world_observation_count, 0);
+    EXPECT_FALSE(r.valid); // 单帧仍只有 Detecting
+    EXPECT_EQ(r.world_observation_count, 1);
     c.backend = AimBackend::DirectPnP;
     p.configure(c);
     EXPECT_TRUE(p.process_observations(v, 11., 11.02, history(11.)).valid);
@@ -91,9 +91,8 @@ TEST(AimPipeline, PoseInvalidObservationNeverReachesWorldTransform) {
     EXPECT_EQ(r.fused_dropped, 1);
 }
 
-TEST(AimPipeline, PoseValidWithoutNormalKeepsPositionButSkipsTracker) {
-    // pose_valid=true + normal_valid=false：位置能进 direct（直瞄只用平移），
-    // 但不能进 tracked_observations（EKF 需要法向求 yaw）。
+TEST(AimPipeline, PoseValidWithoutNormalFallsBackToLineOfSight) {
+    // pose_valid=true + normal_valid=false：位置可用，按 SP25 同样退化为视线方位角建轨。
     auto v = frame();
     v[0].pose_valid = true;
     v[0].normal_valid = false;
@@ -104,14 +103,14 @@ TEST(AimPipeline, PoseValidWithoutNormalKeepsPositionButSkipsTracker) {
     const auto direct = p.process_observations(v, 10., 10.02, history(10.));
     EXPECT_TRUE(direct.valid);
     EXPECT_EQ(direct.fused_count, 1);
-    EXPECT_EQ(direct.world_observation_count, 0);
+    EXPECT_EQ(direct.world_observation_count, 1);
 
     c.backend = AimBackend::TrackerEkf;
     p.configure(c);
     const auto tracked = p.process_observations(v, 11., 11.02, history(11.));
     EXPECT_EQ(tracked.fused_count, 1);
-    EXPECT_EQ(tracked.world_observation_count, 0);
-    EXPECT_FALSE(tracked.valid);
+    EXPECT_EQ(tracked.world_observation_count, 1);
+    EXPECT_FALSE(tracked.valid); // 单帧仍只有 Detecting
 }
 
 TEST(AimPipeline, RejectsIllegalPlateAndGeometry) {
