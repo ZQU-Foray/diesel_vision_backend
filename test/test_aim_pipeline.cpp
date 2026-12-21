@@ -14,8 +14,8 @@ std::vector<Observation> frame() {
     o.armor_id = 1;
     o.reprojection_error = .1;
     o.xyz_camera = Eigen::Vector3d(0, 0, 3.83);
-    // 前端在相机系给出的板面法向，已做过多解判定
-    o.normal_camera = Eigen::Vector3d(0, 0, 1);
+    // 前端在相机系给出的板面法向（朝外），已做过多解判定
+    o.normal_camera = Eigen::Vector3d(0, 0, -1);
     o.normal_valid = true;
     o.pose_valid = true; // 默认 false（漏填即不可用），此处造的是已解出位置的观测
     return {o};
