@@ -13,6 +13,7 @@
 #include "diesel_vision_backend/armor/observation.hpp"
 #include "diesel_vision_backend/armor/world_snapshot.hpp"
 
+#include "diesel_ros_interfaces_onboard/msg/autonomy_intent.hpp"
 #include "diesel_ros_interfaces_onboard/msg/vision_observation_array.hpp"
 #include "diesel_ros_interfaces_onboard/msg/vision_target.hpp"
 #include "diesel_ros_interfaces_onboard/msg/vision_target_array.hpp"
@@ -108,10 +109,39 @@ class VisionBackendNode : public rclcpp::Node {
             [this](msg::VisionObservationArray::SharedPtr m) { on_obs(*m); });
         pub_ =
             create_publisher<msg::VisionTargetArray>("vision/targets", rclcpp::QoS(10).reliable());
+        intent_sub_ = create_subscription<msg::AutonomyIntent>(
+            "autonomy/intent", rclcpp::QoS(10).reliable(),
+            [this](msg::AutonomyIntent::SharedPtr m) { on_intent(*m); });
         RCLCPP_INFO(get_logger(), "vision_backend shell up: observations -> targets");
     }
 
   private:
+    struct IntentPolicy {
+        bool valid = false;
+        double stamp_s = 0.0;
+        std::uint8_t aim_policy = 0;
+        std::uint8_t fire_policy = 0;
+        std::uint32_t preferred_target_id = 0;
+        std::uint8_t hurt_armor_hint = 255;
+    };
+
+    void on_intent(const msg::AutonomyIntent& m) {
+        // 意图是决策给出的高层偏好；视觉只记录下来，当前单目标/无火控链路暂不改变行为。
+        policy_.stamp_s = rclcpp::Time(m.header.stamp).seconds();
+        policy_.aim_policy = m.aim_policy;
+        policy_.fire_policy = m.fire_policy;
+        policy_.preferred_target_id = m.preferred_target_id;
+        policy_.hurt_armor_hint = m.hurt_armor_hint;
+        if (!policy_.valid) {
+            RCLCPP_INFO(get_logger(), "autonomy intent: aim=%u fire=%u preferred=%u hurt=%u",
+                        static_cast<unsigned>(policy_.aim_policy),
+                        static_cast<unsigned>(policy_.fire_policy),
+                        static_cast<unsigned>(policy_.preferred_target_id),
+                        static_cast<unsigned>(policy_.hurt_armor_hint));
+        }
+        policy_.valid = true;
+    }
+
     void on_obs(const msg::VisionObservationArray& m) {
         if (m.source > 1) {
             RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000, "invalid observation source=%u",
@@ -173,8 +203,10 @@ class VisionBackendNode : public rclcpp::Node {
         pub_->publish(out);
     }
 
+    IntentPolicy policy_;
     std::unique_ptr<be::AimPipeline> pipeline_;
     rclcpp::Subscription<msg::VisionObservationArray>::SharedPtr sub_;
+    rclcpp::Subscription<msg::AutonomyIntent>::SharedPtr intent_sub_;
     rclcpp::Publisher<msg::VisionTargetArray>::SharedPtr pub_;
 };
 
