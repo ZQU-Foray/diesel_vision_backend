@@ -43,9 +43,11 @@ ShootDecision Shooter::evaluate(const ShooterInput& input) {
         return finish(ShootReason::SafetyDenied);
     if (input.track_state != TrackerState::Tracking)
         return finish(ShootReason::NotTracking);
-    if (!input.aim_valid || !std::isfinite(input.aim_yaw_rad))
+    if (!input.aim_valid || !std::isfinite(input.aim_yaw_rad) ||
+        !std::isfinite(input.aim_pitch_rad))
         return finish(ShootReason::AimInvalid);
-    if (!input.gimbal_feedback_valid || !std::isfinite(input.gimbal_yaw_rad))
+    if (!input.gimbal_feedback_valid || !std::isfinite(input.gimbal_yaw_rad) ||
+        !std::isfinite(input.gimbal_pitch_rad))
         return finish(ShootReason::GimbalFeedbackInvalid);
     if (!std::isfinite(input.target_distance_m) || !(input.target_distance_m > 0.0))
         return finish(ShootReason::InvalidDistance);
@@ -61,6 +63,9 @@ ShootDecision Shooter::evaluate(const ShooterInput& input) {
     if (std::abs(angle_diff(input.aim_yaw_rad, last_command_yaw_rad_)) > 2.0 * tolerance)
         return finish(ShootReason::YawJump);
     if (std::abs(angle_diff(input.gimbal_yaw_rad, last_command_yaw_rad_)) > tolerance)
+        return finish(ShootReason::GimbalNotAligned);
+    // 远距离只查 yaw 会让俯仰没跟上的子弹打飞；5 m 场景实测需要同时收口 pitch。
+    if (std::abs(input.gimbal_pitch_rad - input.aim_pitch_rad) > tolerance)
         return finish(ShootReason::GimbalNotAligned);
 
     out.fire_request = true;

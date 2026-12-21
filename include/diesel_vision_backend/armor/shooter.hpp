@@ -8,7 +8,7 @@ namespace diesel_vision_backend {
 /// 发射判定参数；容差为弧度，距离为米。
 struct ShooterConfig {
     double first_tolerance_rad = 3.0 * 3.14159265358979323846 / 180.0;
-    double second_tolerance_rad = 2.0 * 3.14159265358979323846 / 180.0;
+    double second_tolerance_rad = 1.0 * 3.14159265358979323846 / 180.0;
     double judge_distance_m = 2.0;
     bool auto_fire = false; ///< 由装配层显式开启；默认关闭
 };
@@ -31,7 +31,9 @@ struct ShooterInput {
     TrackerState track_state = TrackerState::Lost;
     bool aim_valid = false;
     double aim_yaw_rad = 0.0;
+    double aim_pitch_rad = 0.0;
     double gimbal_yaw_rad = 0.0;
+    double gimbal_pitch_rad = 0.0;
     bool gimbal_feedback_valid = false;
     double target_distance_m = 0.0;
     bool fire_authorized = false; ///< 安全门许可；视觉不自授权

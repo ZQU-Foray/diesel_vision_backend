@@ -72,7 +72,22 @@ TEST(Shooter, DistanceSelectsToleranceForGimbalAlignment) {
     const auto far = shooter.evaluate(in);
     EXPECT_FALSE(far.fire_request);
     EXPECT_EQ(far.reason, ShootReason::GimbalNotAligned);
-    EXPECT_NEAR(far.tolerance_rad, 2.0 * kDeg, 1e-12);
+    EXPECT_NEAR(far.tolerance_rad, 1.0 * kDeg, 1e-12);
+}
+
+TEST(Shooter, RequiresPitchAlignmentAtDistance) {
+    Shooter shooter{enabled_config()};
+    auto in = ready_input();
+    in.target_distance_m = 5.0;
+    in.aim_pitch_rad = 0.05;
+    in.gimbal_pitch_rad = 0.05;
+    (void)shooter.evaluate(in);
+    in.gimbal_pitch_rad = 0.05 + 1.5 * kDeg;
+    const auto misaligned = shooter.evaluate(in);
+    EXPECT_FALSE(misaligned.fire_request);
+    EXPECT_EQ(misaligned.reason, ShootReason::GimbalNotAligned);
+    in.gimbal_pitch_rad = 0.05;
+    EXPECT_TRUE(shooter.evaluate(in).fire_request);
 }
 
 TEST(Shooter, RejectsYawJump) {
