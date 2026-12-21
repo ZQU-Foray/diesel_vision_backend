@@ -163,7 +163,9 @@ AimPipelineResult AimPipeline::process_observations(std::vector<Observation> obs
         if (!normal.allFinite() || std::hypot(normal.x(), normal.y()) < 1e-6)
             continue;
         // Q-36：板号与目标类别分离；类别缺省按步兵先验，避免整条观测被 valid() 拒掉。
-        tracked_observations.push_back({world, std::atan2(normal.y(), normal.x()),
+        // 前端法向朝外；Tracker/Target 的 yaw 约定指向“板→车心”，入层取反。
+        const Eigen::Vector3d inward = -normal;
+        tracked_observations.push_back({world, std::atan2(inward.y(), inward.x()),
                                         resolve_target_type(observation), observation.armor_color});
     }
     result.world_observation_count = static_cast<int>(tracked_observations.size());
