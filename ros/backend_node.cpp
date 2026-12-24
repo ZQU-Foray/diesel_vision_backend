@@ -340,10 +340,12 @@ class VisionBackendNode : public rclcpp::Node {
         map_from_source_rotation.normalize();
         const Eigen::Vector3d map_from_source_translation(
             transform.translation.x, transform.translation.y, transform.translation.z);
-        // AIM_PREFER_NEAREST 应为车体中心而不是相机/云台原点；有 base_link 时用
-        // map <- robot_base_frame 的位置，查不到才回退到观测源帧原点。
+        // AIM_PREFER_NEAREST 应为车体中心而不是相机/云台原点；只有该策略生效时
+        // 才查地图中的 robot_base_frame，查不到才回退到观测源帧原点。
         Eigen::Vector3d nearest_origin = map_from_source_translation;
-        if (!robot_base_frame_.empty()) {
+        if (sentry_ && policy_.valid &&
+            policy_.aim_policy == msg::AutonomyIntent::AIM_PREFER_NEAREST &&
+            !robot_base_frame_.empty()) {
             try {
                 const auto map_from_base = tf_buffer_->lookupTransform(
                     "map", robot_base_frame_, rclcpp::Time(m.header.stamp),
