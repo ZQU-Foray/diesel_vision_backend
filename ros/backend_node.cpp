@@ -111,11 +111,62 @@ class VisionBackendNode : public rclcpp::Node {
             throw std::runtime_error("vehicle must be sentry/infantry/heavy");
         }
         sentry_ = vehicle_ == "sentry";
-        // 手眼外参由装配根注入；壳默认单位阵，仅用于打通链路。
+
+        // 参数默认值保持原壳的初始标定/台架值；换车、换相机或重标定后由
+        // 装配根通过 ROS 参数覆盖，不在代码里改常量。
+        const double tracker_radius_m = declare_parameter<double>("tracker_radius_m", 0.092);
+        const double tracker_association_gate_m =
+            declare_parameter<double>("tracker_association_gate_m", 0.25);
+        const auto handeye_rotation_param = declare_parameter<std::vector<double>>(
+            "handeye_rotation", {1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0});
+        const auto handeye_translation_param =
+            declare_parameter<std::vector<double>>("handeye_translation_m", {0.0, 0.0, 0.0});
+        const double max_frame_age_s = declare_parameter<double>("freshness_max_frame_age_s", 0.06);
+        const double max_attitude_gap_s =
+            declare_parameter<double>("freshness_max_attitude_gap_s", 0.03);
+        const double max_command_age_s =
+            declare_parameter<double>("freshness_max_command_age_s", 0.055);
+        const double attitude_time_offset_s =
+            declare_parameter<double>("freshness_attitude_time_offset_s", 0.0);
+        const double max_attitude_receive_age_ms =
+            declare_parameter<double>("freshness_max_attitude_receive_age_ms", 100.0);
+        output_source_frame_ = declare_parameter<std::string>("output_source_frame", "");
+
+        if (handeye_rotation_param.size() != 9 || handeye_translation_param.size() != 3) {
+            throw std::runtime_error(
+                "handeye_rotation needs 9 values; handeye_translation_m needs 3");
+        }
+        Eigen::Matrix3d handeye_rotation;
+        for (int i = 0; i < 9; ++i)
+            handeye_rotation(i / 3, i % 3) = handeye_rotation_param[static_cast<std::size_t>(i)];
+        Eigen::Vector3d handeye_translation(handeye_translation_param[0],
+                                            handeye_translation_param[1],
+                                            handeye_translation_param[2]);
+        if (!handeye_rotation.allFinite() || !handeye_translation.allFinite() ||
+            !(handeye_rotation.transpose() * handeye_rotation)
+                 .isApprox(Eigen::Matrix3d::Identity(), 1e-2) ||
+            std::abs(handeye_rotation.determinant() - 1.0) > 1e-2) {
+            throw std::runtime_error("handeye_rotation must be a proper rotation matrix");
+        }
+        if (!std::isfinite(max_frame_age_s) || max_frame_age_s <= 0.0 ||
+            !std::isfinite(max_attitude_gap_s) || max_attitude_gap_s <= 0.0 ||
+            !std::isfinite(max_command_age_s) || max_command_age_s <= 0.0 ||
+            !std::isfinite(max_attitude_receive_age_ms) || max_attitude_receive_age_ms <= 0.0 ||
+            !be::valid_attitude_offset(attitude_time_offset_s) ||
+            max_command_age_s > max_frame_age_s) {
+            throw std::runtime_error("invalid freshness parameters");
+        }
         be::HandEyeCalibration handeye;
+        handeye.rotation = handeye_rotation;
+        handeye.translation_m = handeye_translation;
         be::AimPipelineConfig cfg;
         cfg.backend = be::AimBackend::TrackerEkf;
-        cfg.tracker = be::runtime_tracker_config(0.092, 0.25);
+        cfg.tracker = be::runtime_tracker_config(tracker_radius_m, tracker_association_gate_m);
+        cfg.freshness.max_frame_age_s = max_frame_age_s;
+        cfg.freshness.max_attitude_gap_s = max_attitude_gap_s;
+        cfg.freshness.max_command_age_s = max_command_age_s;
+        cfg.freshness.attitude_time_offset_s = attitude_time_offset_s;
+        cfg.freshness.max_attitude_receive_age_ms = max_attitude_receive_age_ms;
         pipeline_ = std::make_unique<be::AimPipeline>(handeye, cfg);
         tf_buffer_ = std::make_shared<tf2_ros::Buffer>(this->get_clock());
         tf_listener_ = std::make_shared<tf2_ros::TransformListener>(*tf_buffer_);
@@ -131,8 +182,20 @@ class VisionBackendNode : public rclcpp::Node {
                 "autonomy/intent", rclcpp::QoS(10).reliable(),
                 [this](msg::AutonomyIntent::SharedPtr m) { on_intent(*m); });
         }
-        RCLCPP_INFO(get_logger(), "vision_backend shell up: vehicle=%s intent=%s", vehicle_.c_str(),
-                    sentry_ ? "on" : "off");
+        RCLCPP_INFO(
+            get_logger(), "vision_backend shell up: vehicle=%s intent=%s radius=%.4fm gate=%.3fm",
+            vehicle_.c_str(), sentry_ ? "on" : "off", tracker_radius_m, tracker_association_gate_m);
+        RCLCPP_INFO(get_logger(),
+                    "freshness frame=%.3fs gap=%.3fs cmd=%.3fs offset=%.4fs recv=%.1fms "
+                    "handeye=%s output_source_frame=%s",
+                    max_frame_age_s, max_attitude_gap_s, max_command_age_s, attitude_time_offset_s,
+                    max_attitude_receive_age_ms,
+                    handeye_rotation.isApprox(Eigen::Matrix3d::Identity(), 1e-6) &&
+                            handeye_translation.isZero(1e-9)
+                        ? "identity"
+                        : "configured",
+                    output_source_frame_.empty() ? "(observation header)"
+                                                 : output_source_frame_.c_str());
     }
 
   private:
@@ -200,11 +263,15 @@ class VisionBackendNode : public rclcpp::Node {
         const auto result =
             pipeline_->process_observations(observations, frame_stamp, now, history);
 
-        // 当前薄壳的 handeye/attitude 是单位值，AimPipeline 的 world 实际等于输入
-        // 原观测坐标系（前端为 camera_optical_frame）。用 TF map <- source_frame
-        // 把目标位置/速度转成真正的 map 坐标；拿不到变换时发布空目标，绝不伪造 map。
+        // AimPipeline 的 world 输出帧取决于配置的手眼外参（当前 attitude 仍为单位
+        // 四元数）：默认手眼为单位阵时等于输入观测帧；配置非单位手眼或以后接入
+        // 真实姿态时，用 output_source_frame 指定对应的 TF 源帧。
+        // 这里用 TF map <- source_frame 把目标位置/速度转成真正的 map 坐标；
+        // 拿不到变换时发布空目标，绝不伪造 map。
         const std::string source_frame =
-            m.header.frame_id.empty() ? "camera_optical_frame" : m.header.frame_id;
+            !output_source_frame_.empty()
+                ? output_source_frame_
+                : (m.header.frame_id.empty() ? "camera_optical_frame" : m.header.frame_id);
         geometry_msgs::msg::TransformStamped map_from_source;
         try {
             map_from_source =
@@ -276,6 +343,7 @@ class VisionBackendNode : public rclcpp::Node {
 
     std::string vehicle_;
     bool sentry_ = false;
+    std::string output_source_frame_;
     IntentPolicy policy_;
     std::unique_ptr<be::AimPipeline> pipeline_;
     std::shared_ptr<tf2_ros::Buffer> tf_buffer_;
