@@ -58,6 +58,7 @@ void Tracker::reset() {
     target_.reset();
     state_ = TrackerState::Lost;
     robot_id_ = -1;
+    reported_target_type_ = -1;
     detected_frames_ = 0;
     missed_frames_ = 0;
     last_armor_id_ = -1;
@@ -98,7 +99,7 @@ TrackerResult Tracker::result(int associated_armor_id, int associated_observatio
     output.missed_frames = missed_frames_;
     output.armor_color = last_color_;
     output.track_id = track_id_;
-    output.target_type = robot_id_;
+    output.target_type = reported_target_type_;
     if (target_)
         output.target = target_->state();
     output.diagnostics = diagnostics_;
@@ -175,6 +176,10 @@ TrackerResult Tracker::step(const std::vector<ArmorTrackObservation>& observatio
                 }
             }
             robot_id_ = observation.robot_id;
+            reported_target_type_ =
+                (observation.reported_target_type >= 0 && observation.reported_target_type <= 2)
+                    ? observation.reported_target_type
+                    : -1;
             last_armor_id_ = 0;
             detected_frames_ = 1;
             updates_since_init_ = 0;

@@ -49,8 +49,15 @@ std::optional<Eigen::Quaterniond> interpolate_attitude(const std::vector<Attitud
 int resolve_target_type(const Observation& observation) {
     if (observation.target_type >= 0 && observation.target_type <= 2)
         return observation.target_type;
-    return 1; // 未知类别回落通用默认（tracker fallback profile，非特指步兵几何）；不用板号当类别
+    return 1; // 关联键回落通用默认（tracker fallback profile）；对外类别另存原值
 }
+
+namespace {
+int reported_target_type(const Observation& observation) {
+    return (observation.target_type >= 0 && observation.target_type <= 2) ? observation.target_type
+                                                                          : -1;
+}
+} // namespace
 
 TrackerConfig runtime_tracker_config(double radius, double gate) {
     if (!std::isfinite(radius) || radius <= 0 || !std::isfinite(gate) || gate <= 0)
@@ -164,8 +171,9 @@ AimPipelineResult AimPipeline::process_observations(std::vector<Observation> obs
             }
         }
         // 法向不可信时按 SP25 同样退化为“装甲板正对自车”，用视线方位角建轨。
-        tracked_observations.push_back(
-            {world, yaw, resolve_target_type(observation), observation.armor_color});
+        tracked_observations.push_back({world, yaw, resolve_target_type(observation),
+                                        observation.armor_color,
+                                        reported_target_type(observation)});
     }
     result.world_observation_count = static_cast<int>(tracked_observations.size());
     if (config_.backend == AimBackend::DirectPnP) {

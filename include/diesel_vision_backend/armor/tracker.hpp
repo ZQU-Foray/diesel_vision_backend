@@ -15,8 +15,11 @@ namespace diesel_vision_backend {
 struct ArmorTrackObservation {
     Eigen::Vector3d xyz;
     double yaw;
-    int robot_id; ///< 目标类别：-1 无目标，0 哨兵，1 步兵，2 重装；不是具体机器人编号
+    int robot_id;                           ///< 关联键：0 哨兵，1 步兵，2 重装；不是具体机器人编号
     ArmorColor color = ArmorColor::Unknown; ///< 灯色（前端传入），Unknown 不确认敌我
+    /// 对外汇报的原始目标类型：-1 未知 / 0 哨兵 / 1 步兵 / 2 重装。
+    /// robot_id 可以是未知类别时的关联回退值，不能拿它当对外类别。
+    int reported_target_type = -1;
 };
 
 enum class AssociationStrategy { ForayGated, SpNearestThree, AngularScored };
@@ -148,7 +151,7 @@ struct TrackerResult {
     ArmorColor armor_color = ArmorColor::Unknown; ///< 最近关联观测的灯色
     AssociationDiagnostics diagnostics;           ///< 仅供离线排障，不可直接作为控制可信度
     std::uint32_t track_id = 0;                   ///< 稳定轨迹号；0 表示当前没有轨迹
-    int target_type = -1;                         ///< 目标类别 -1 未知 / 0 哨兵 / 1 步兵 / 2 重装
+    int target_type = -1; ///< 对外目标类别 -1 未知 / 0 哨兵 / 1 步兵 / 2 重装
 };
 
 /// 单目标跟踪核心；调用者负责敌我过滤、坐标转换和图像/姿态时间对齐。
@@ -178,6 +181,7 @@ class Tracker {
     TrackerState state_ = TrackerState::Lost;
     std::optional<Target> target_;
     int robot_id_ = -1;
+    int reported_target_type_ = -1; ///< 对外汇报的原始类别，未知保持 -1
     std::optional<double> last_stamp_s_;
     int detected_frames_ = 0;
     int missed_frames_ = 0;
