@@ -131,6 +131,10 @@ class VisionBackendNode : public rclcpp::Node {
         const double max_attitude_receive_age_ms =
             declare_parameter<double>("freshness_max_attitude_receive_age_ms", 100.0);
         output_source_frame_ = declare_parameter<std::string>("output_source_frame", "");
+        const auto attitude_param = declare_parameter<std::vector<double>>(
+            "gimbal_to_world_quaternion_wxyz", {1.0, 0.0, 0.0, 0.0});
+        field_center_x_m_ = declare_parameter<double>("field_center_x_m", 0.0);
+        field_center_y_m_ = declare_parameter<double>("field_center_y_m", 0.0);
 
         if (handeye_rotation_param.size() != 9 || handeye_translation_param.size() != 3) {
             throw std::runtime_error(
@@ -142,6 +146,24 @@ class VisionBackendNode : public rclcpp::Node {
         Eigen::Vector3d handeye_translation(handeye_translation_param[0],
                                             handeye_translation_param[1],
                                             handeye_translation_param[2]);
+        if (attitude_param.size() != 4 || !std::isfinite(field_center_x_m_) ||
+            !std::isfinite(field_center_y_m_)) {
+            throw std::runtime_error(
+                "gimbal_to_world_quaternion_wxyz needs 4 values; field center must be finite");
+        }
+        attitude_ = Eigen::Quaterniond(attitude_param[0], attitude_param[1], attitude_param[2],
+                                       attitude_param[3]);
+        if (!attitude_.coeffs().allFinite() || attitude_.norm() < 1e-6)
+            throw std::runtime_error("invalid gimbal_to_world_quaternion_wxyz");
+        attitude_.normalize();
+        const bool handeye_is_identity =
+            handeye_rotation.isApprox(Eigen::Matrix3d::Identity(), 1e-6) &&
+            handeye_translation.isZero(1e-9);
+        if ((!handeye_is_identity || !attitude_.isApprox(Eigen::Quaterniond::Identity(), 1e-6)) &&
+            output_source_frame_.empty()) {
+            throw std::runtime_error(
+                "output_source_frame must be set when handeye or attitude is not identity");
+        }
         if (!handeye_rotation.allFinite() || !handeye_translation.allFinite() ||
             !(handeye_rotation.transpose() * handeye_rotation)
                  .isApprox(Eigen::Matrix3d::Identity(), 1e-2) ||
@@ -185,17 +207,18 @@ class VisionBackendNode : public rclcpp::Node {
         RCLCPP_INFO(
             get_logger(), "vision_backend shell up: vehicle=%s intent=%s radius=%.4fm gate=%.3fm",
             vehicle_.c_str(), sentry_ ? "on" : "off", tracker_radius_m, tracker_association_gate_m);
-        RCLCPP_INFO(get_logger(),
-                    "freshness frame=%.3fs gap=%.3fs cmd=%.3fs offset=%.4fs recv=%.1fms "
-                    "handeye=%s output_source_frame=%s",
-                    max_frame_age_s, max_attitude_gap_s, max_command_age_s, attitude_time_offset_s,
-                    max_attitude_receive_age_ms,
-                    handeye_rotation.isApprox(Eigen::Matrix3d::Identity(), 1e-6) &&
-                            handeye_translation.isZero(1e-9)
-                        ? "identity"
-                        : "configured",
-                    output_source_frame_.empty() ? "(observation header)"
-                                                 : output_source_frame_.c_str());
+        RCLCPP_INFO(
+            get_logger(),
+            "freshness frame=%.3fs gap=%.3fs cmd=%.3fs offset=%.4fs recv=%.1fms "
+            "handeye=%s attitude=%s output_source_frame=%s",
+            max_frame_age_s, max_attitude_gap_s, max_command_age_s, attitude_time_offset_s,
+            max_attitude_receive_age_ms,
+            handeye_rotation.isApprox(Eigen::Matrix3d::Identity(), 1e-6) &&
+                    handeye_translation.isZero(1e-9)
+                ? "identity"
+                : "configured",
+            attitude_.isApprox(Eigen::Quaterniond::Identity(), 1e-6) ? "identity" : "configured",
+            output_source_frame_.empty() ? "(observation header)" : output_source_frame_.c_str());
     }
 
   private:
@@ -257,15 +280,14 @@ class VisionBackendNode : public rclcpp::Node {
         }
 
         // 实车应由 IMU/云台反馈提供姿态时间线；当前壳先用单位四元数打通链路。
-        const std::vector<be::AttitudeSample> history{
-            {frame_stamp - 0.005, Eigen::Quaterniond::Identity()},
-            {frame_stamp + 0.005, Eigen::Quaterniond::Identity()}};
+        const std::vector<be::AttitudeSample> history{{frame_stamp - 0.005, attitude_},
+                                                      {frame_stamp + 0.005, attitude_}};
         const auto result =
             pipeline_->process_observations(observations, frame_stamp, now, history);
 
-        // AimPipeline 的 world 输出帧取决于配置的手眼外参（当前 attitude 仍为单位
-        // 四元数）：默认手眼为单位阵时等于输入观测帧；配置非单位手眼或以后接入
-        // 真实姿态时，用 output_source_frame 指定对应的 TF 源帧。
+        // AimPipeline 的 world 输出帧取决于配置的手眼外参和姿态：默认两者都是
+        // 单位值时等于输入观测帧；配置非单位手眼/姿态时，用 output_source_frame
+        // 指定对应的 TF 源帧。
         // 这里用 TF map <- source_frame 把目标位置/速度转成真正的 map 坐标；
         // 拿不到变换时发布空目标，绝不伪造 map。
         const std::string source_frame =
@@ -327,8 +349,50 @@ class VisionBackendNode : public rclcpp::Node {
             target.track_state = static_cast<std::uint8_t>(t.state);
             out.targets.push_back(target);
         }
-        // 哨兵消费决策给出的 preferred_target_id；未指定(0)时保留全部目标。
-        // 单目标跟踪器下最多只有一条，但这里按契约实现，后续多目标时直接生效。
+        // 哨兵消费决策给出的 aim_policy 目标偏好和 preferred_target_id。
+        // 当前单目标跟踪器下大多数偏好排序不会改变数量，但代码路径已按契约接通，
+        // 后续多目标时直接生效；AIM_NONE 立即清空目标。
+        if (sentry_ && policy_.valid) {
+            auto distance_sq = [](const msg::VisionTarget& target, double x, double y) {
+                if (!std::isfinite(target.position.x) || !std::isfinite(target.position.y))
+                    return std::numeric_limits<double>::infinity();
+                const double dx = target.position.x - x;
+                const double dy = target.position.y - y;
+                return dx * dx + dy * dy;
+            };
+            switch (policy_.aim_policy) {
+            case msg::AutonomyIntent::AIM_NONE:
+                out.targets.clear();
+                break;
+            case msg::AutonomyIntent::AIM_PREFER_HEAVY_42MM:
+                std::stable_sort(out.targets.begin(), out.targets.end(),
+                                 [](const msg::VisionTarget& a, const msg::VisionTarget& b) {
+                                     return (a.target_type ==
+                                             msg::VisionTarget::TARGET_TYPE_HEAVY) >
+                                            (b.target_type == msg::VisionTarget::TARGET_TYPE_HEAVY);
+                                 });
+                break;
+            case msg::AutonomyIntent::AIM_PREFER_NEAREST:
+                std::stable_sort(out.targets.begin(), out.targets.end(),
+                                 [&](const msg::VisionTarget& a, const msg::VisionTarget& b) {
+                                     return distance_sq(a, map_from_source_translation.x(),
+                                                        map_from_source_translation.y()) <
+                                            distance_sq(b, map_from_source_translation.x(),
+                                                        map_from_source_translation.y());
+                                 });
+                break;
+            case msg::AutonomyIntent::AIM_PREFER_ZONE_INTRUDER:
+                std::stable_sort(out.targets.begin(), out.targets.end(),
+                                 [&](const msg::VisionTarget& a, const msg::VisionTarget& b) {
+                                     return distance_sq(a, field_center_x_m_, field_center_y_m_) <
+                                            distance_sq(b, field_center_x_m_, field_center_y_m_);
+                                 });
+                break;
+            default:
+                break;
+            }
+        }
+        // preferred_target_id 非 0 时只发布指定轨迹；0 表示不指定目标。
         if (sentry_ && policy_.valid &&
             policy_.preferred_target_id != msg::AutonomyIntent::TARGET_ID_UNSPECIFIED) {
             out.targets.erase(std::remove_if(out.targets.begin(), out.targets.end(),
@@ -344,6 +408,9 @@ class VisionBackendNode : public rclcpp::Node {
     std::string vehicle_;
     bool sentry_ = false;
     std::string output_source_frame_;
+    Eigen::Quaterniond attitude_ = Eigen::Quaterniond::Identity();
+    double field_center_x_m_ = 0.0;
+    double field_center_y_m_ = 0.0;
     IntentPolicy policy_;
     std::unique_ptr<be::AimPipeline> pipeline_;
     std::shared_ptr<tf2_ros::Buffer> tf_buffer_;

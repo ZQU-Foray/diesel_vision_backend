@@ -8,8 +8,8 @@
 
 namespace diesel_vision_backend {
 
-/// 快照里的单条轨迹。字段与 diesel_interfaces/protocol/vision.yaml 的 TrackedTarget 对应；
-/// 世界系位置/速度是后端已经做过手眼与姿态变换后的结果。
+/// 快照里的单条轨迹。字段与 VisionTarget 的 map 系位置/速度语义对应；
+/// 内部世界坐标在发布前由薄壳按 TF 转成 map。
 struct SnapshotTrack {
     std::uint32_t track_id = 0;                          ///< 稳定轨迹号；0 表示无效
     int target_type = -1;                                ///< -1 未知 / 0 哨兵 / 1 步兵 / 2 重装

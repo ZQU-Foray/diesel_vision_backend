@@ -59,10 +59,13 @@ colcon build --symlink-install --cmake-args -DCMAKE_BUILD_TYPE=Release \
 - `vehicle`：默认 `sentry`；`infantry/heavy` 不订阅 `autonomy/intent`
 - `tracker_radius_m=0.092`、`tracker_association_gate_m=0.25`
 - `handeye_rotation`（9 个数，默认单位阵）、`handeye_translation_m`（3 个数，默认 0）
+- `gimbal_to_world_quaternion_wxyz`（4 个数，默认 `[1,0,0,0]`；实车由装配根注入）
+- `field_center_x_m=0.0`、`field_center_y_m=0.0`（AIM_PREFER_ZONE_INTRUDER 的中心）
 - `freshness_max_frame_age_s=0.06`、`freshness_max_attitude_gap_s=0.03`、
   `freshness_max_command_age_s=0.055`、`freshness_attitude_time_offset_s=0.0`、
   `freshness_max_attitude_receive_age_ms=100.0`
-- `output_source_frame`：默认空（使用观测 header），非单位手眼/真实姿态时指定 TF 源帧
+- `output_source_frame`：默认空（使用观测 header）；手眼或姿态不是单位值时必须在
+  启动时显式指定 TF 源帧，否则启动报错
 
 ## 依赖
 
