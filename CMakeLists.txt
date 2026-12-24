@@ -147,14 +147,16 @@ if(DIESEL_VISION_BUILD_ROS_SHELL)
   find_package(rclcpp_components QUIET)
   find_package(std_msgs QUIET)
   find_package(geometry_msgs QUIET)
+  find_package(tf2 QUIET)
+  find_package(tf2_ros QUIET)
   find_package(diesel_ros_interfaces_onboard QUIET)
   if(rclcpp_FOUND AND rclcpp_components_FOUND AND std_msgs_FOUND AND geometry_msgs_FOUND
-     AND diesel_ros_interfaces_onboard_FOUND)
+     AND tf2_FOUND AND tf2_ros_FOUND AND diesel_ros_interfaces_onboard_FOUND)
     add_library(vision_backend_component SHARED ros/backend_node.cpp)
     target_include_directories(vision_backend_component PRIVATE ${EIGEN3_INCLUDE_DIR})
     target_link_libraries(vision_backend_component ${PROJECT_NAME})
     ament_target_dependencies(vision_backend_component
-        rclcpp rclcpp_components std_msgs geometry_msgs diesel_ros_interfaces_onboard)
+        rclcpp rclcpp_components std_msgs geometry_msgs tf2 tf2_ros diesel_ros_interfaces_onboard)
     rclcpp_components_register_node(vision_backend_component
         PLUGIN "diesel_vision_backend_ros::VisionBackendNode"
         EXECUTABLE vision_backend_node)
