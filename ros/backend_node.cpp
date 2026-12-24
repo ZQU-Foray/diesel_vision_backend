@@ -1,5 +1,6 @@
-// 哨兵视觉后端 ROS2 薄壳（可选）：订阅 VisionObservationArray，调 AimPipeline，
+// 视觉后端 ROS2 薄壳（可选）：订阅 VisionObservationArray，调 AimPipeline，
 // 发布 VisionTargetArray 给决策。算法核心仍是纯 C++，不依赖 ROS。
+// vehicle=sentry 时额外订阅并消费 autonomy/intent；infantry/heavy 只消费观测。
 //
 // 契约：#21 最终定稿。
 // - 话题 vision/observations（SensorDataQoS）→ 内部 Observation（目标场）
@@ -19,6 +20,7 @@
 #include "diesel_ros_interfaces_onboard/msg/vision_target_array.hpp"
 
 #include <Eigen/Geometry>
+#include <algorithm>
 #include <geometry_msgs/msg/transform_stamped.hpp>
 #include <tf2/exceptions.h>
 #include <tf2_ros/buffer.h>
@@ -28,6 +30,7 @@
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -102,6 +105,12 @@ class VisionBackendNode : public rclcpp::Node {
   public:
     explicit VisionBackendNode(const rclcpp::NodeOptions& options)
         : Node("vision_backend", options) {
+        vehicle_ = declare_parameter<std::string>("vehicle", "sentry");
+        if (vehicle_ != "sentry" && vehicle_ != "infantry" && vehicle_ != "heavy") {
+            RCLCPP_ERROR(get_logger(), "unsupported vehicle '%s'", vehicle_.c_str());
+            throw std::runtime_error("vehicle must be sentry/infantry/heavy");
+        }
+        sentry_ = vehicle_ == "sentry";
         // 手眼外参由装配根注入；壳默认单位阵，仅用于打通链路。
         be::HandEyeCalibration handeye;
         be::AimPipelineConfig cfg;
@@ -116,10 +125,14 @@ class VisionBackendNode : public rclcpp::Node {
             [this](msg::VisionObservationArray::SharedPtr m) { on_obs(*m); });
         pub_ =
             create_publisher<msg::VisionTargetArray>("vision/targets", rclcpp::QoS(10).reliable());
-        intent_sub_ = create_subscription<msg::AutonomyIntent>(
-            "autonomy/intent", rclcpp::QoS(10).reliable(),
-            [this](msg::AutonomyIntent::SharedPtr m) { on_intent(*m); });
-        RCLCPP_INFO(get_logger(), "vision_backend shell up: observations -> targets");
+        // 只有哨兵订阅决策意图；步兵/重装只消费 vision/observations。
+        if (sentry_) {
+            intent_sub_ = create_subscription<msg::AutonomyIntent>(
+                "autonomy/intent", rclcpp::QoS(10).reliable(),
+                [this](msg::AutonomyIntent::SharedPtr m) { on_intent(*m); });
+        }
+        RCLCPP_INFO(get_logger(), "vision_backend shell up: vehicle=%s intent=%s", vehicle_.c_str(),
+                    sentry_ ? "on" : "off");
     }
 
   private:
@@ -247,9 +260,22 @@ class VisionBackendNode : public rclcpp::Node {
             target.track_state = static_cast<std::uint8_t>(t.state);
             out.targets.push_back(target);
         }
+        // 哨兵消费决策给出的 preferred_target_id；未指定(0)时保留全部目标。
+        // 单目标跟踪器下最多只有一条，但这里按契约实现，后续多目标时直接生效。
+        if (sentry_ && policy_.valid &&
+            policy_.preferred_target_id != msg::AutonomyIntent::TARGET_ID_UNSPECIFIED) {
+            out.targets.erase(std::remove_if(out.targets.begin(), out.targets.end(),
+                                             [this](const msg::VisionTarget& target) {
+                                                 return target.track_id !=
+                                                        policy_.preferred_target_id;
+                                             }),
+                              out.targets.end());
+        }
         pub_->publish(out);
     }
 
+    std::string vehicle_;
+    bool sentry_ = false;
     IntentPolicy policy_;
     std::unique_ptr<be::AimPipeline> pipeline_;
     std::shared_ptr<tf2_ros::Buffer> tf_buffer_;
