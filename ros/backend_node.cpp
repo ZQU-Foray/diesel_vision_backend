@@ -11,6 +11,7 @@
 #include <rclcpp_components/register_node_macro.hpp>
 
 #include "diesel_vision_backend/armor/aim_pipeline.hpp"
+#include "diesel_vision_backend/armor/intent_policy.hpp"
 #include "diesel_vision_backend/armor/observation.hpp"
 #include "diesel_vision_backend/armor/world_snapshot.hpp"
 
@@ -135,6 +136,9 @@ class VisionBackendNode : public rclcpp::Node {
             "gimbal_to_world_quaternion_wxyz", {1.0, 0.0, 0.0, 0.0});
         field_center_x_m_ = declare_parameter<double>("field_center_x_m", 0.0);
         field_center_y_m_ = declare_parameter<double>("field_center_y_m", 0.0);
+        autonomy_intent_timeout_s_ = declare_parameter<double>("autonomy_intent_timeout_s", 0.5);
+        tf_lookup_timeout_ms_ = declare_parameter<double>("tf_lookup_timeout_ms", 30.0);
+        robot_base_frame_ = declare_parameter<std::string>("robot_base_frame", "base_link");
 
         if (handeye_rotation_param.size() != 9 || handeye_translation_param.size() != 3) {
             throw std::runtime_error(
@@ -147,9 +151,11 @@ class VisionBackendNode : public rclcpp::Node {
                                             handeye_translation_param[1],
                                             handeye_translation_param[2]);
         if (attitude_param.size() != 4 || !std::isfinite(field_center_x_m_) ||
-            !std::isfinite(field_center_y_m_)) {
+            !std::isfinite(field_center_y_m_) || !std::isfinite(autonomy_intent_timeout_s_) ||
+            autonomy_intent_timeout_s_ <= 0.0 || !std::isfinite(tf_lookup_timeout_ms_) ||
+            tf_lookup_timeout_ms_ <= 0.0) {
             throw std::runtime_error(
-                "gimbal_to_world_quaternion_wxyz needs 4 values; field center must be finite");
+                "attitude/field center/intent timeout/TF timeout parameters invalid");
         }
         attitude_ = Eigen::Quaterniond(attitude_param[0], attitude_param[1], attitude_param[2],
                                        attitude_param[3]);
@@ -232,8 +238,18 @@ class VisionBackendNode : public rclcpp::Node {
     };
 
     void on_intent(const msg::AutonomyIntent& m) {
-        // 意图是决策给出的高层偏好；视觉只记录下来，当前单目标/无火控链路暂不改变行为。
-        policy_.stamp_s = rclcpp::Time(m.header.stamp).seconds();
+        const double stamp_s = rclcpp::Time(m.header.stamp).seconds();
+        if (!std::isfinite(stamp_s)) {
+            RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000,
+                                 "ignore autonomy intent with non-finite stamp");
+            return;
+        }
+        if (policy_.valid && stamp_s < policy_.stamp_s) {
+            RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000,
+                                 "ignore out-of-order autonomy intent");
+            return;
+        }
+        policy_.stamp_s = stamp_s;
         policy_.aim_policy = m.aim_policy;
         policy_.fire_policy = m.fire_policy;
         policy_.preferred_target_id = m.preferred_target_id;
@@ -256,6 +272,12 @@ class VisionBackendNode : public rclcpp::Node {
         }
         const double frame_stamp = rclcpp::Time(m.header.stamp).seconds();
         const double now = this->now().seconds();
+        if (sentry_ && policy_.valid &&
+            be::intent_expired(policy_.stamp_s, now, autonomy_intent_timeout_s_)) {
+            policy_ = IntentPolicy{};
+            RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000,
+                                 "autonomy intent expired; fall back to no preference");
+        }
         const be::ObservationSource source =
             m.source == 1 ? be::ObservationSource::AllyShared : be::ObservationSource::OwnCamera;
 
@@ -289,24 +311,21 @@ class VisionBackendNode : public rclcpp::Node {
         // 单位值时等于输入观测帧；配置非单位手眼/姿态时，用 output_source_frame
         // 指定对应的 TF 源帧。
         // 这里用 TF map <- source_frame 把目标位置/速度转成真正的 map 坐标；
-        // 拿不到变换时发布空目标，绝不伪造 map。
+        // 拿不到变换时不发消息（TF 不可用不等于「没有目标」），绝不伪造 map。
         const std::string source_frame =
             !output_source_frame_.empty()
                 ? output_source_frame_
                 : (m.header.frame_id.empty() ? "camera_optical_frame" : m.header.frame_id);
         geometry_msgs::msg::TransformStamped map_from_source;
         try {
-            map_from_source =
-                tf_buffer_->lookupTransform("map", source_frame, rclcpp::Time(m.header.stamp),
-                                            rclcpp::Duration::from_nanoseconds(0));
+            map_from_source = tf_buffer_->lookupTransform(
+                "map", source_frame, rclcpp::Time(m.header.stamp),
+                rclcpp::Duration::from_seconds(tf_lookup_timeout_ms_ / 1000.0));
         } catch (const tf2::TransformException& ex) {
             RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000,
                                  "map transform unavailable for %s: %s", source_frame.c_str(),
                                  ex.what());
-            msg::VisionTargetArray empty;
-            empty.header.stamp = m.header.stamp;
-            empty.header.frame_id = "map";
-            pub_->publish(empty);
+            // TF 不可用不等于「没有目标」：不发消息，避免和空目标的契约语义混淆。
             return;
         }
         const auto& transform = map_from_source.transform;
@@ -316,15 +335,29 @@ class VisionBackendNode : public rclcpp::Node {
             map_from_source_rotation.norm() < 1e-6) {
             RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000, "invalid map transform for %s",
                                  source_frame.c_str());
-            msg::VisionTargetArray empty;
-            empty.header.stamp = m.header.stamp;
-            empty.header.frame_id = "map";
-            pub_->publish(empty);
             return;
         }
         map_from_source_rotation.normalize();
         const Eigen::Vector3d map_from_source_translation(
             transform.translation.x, transform.translation.y, transform.translation.z);
+        // AIM_PREFER_NEAREST 应为车体中心而不是相机/云台原点；有 base_link 时用
+        // map <- robot_base_frame 的位置，查不到才回退到观测源帧原点。
+        Eigen::Vector3d nearest_origin = map_from_source_translation;
+        if (!robot_base_frame_.empty()) {
+            try {
+                const auto map_from_base = tf_buffer_->lookupTransform(
+                    "map", robot_base_frame_, rclcpp::Time(m.header.stamp),
+                    rclcpp::Duration::from_seconds(tf_lookup_timeout_ms_ / 1000.0));
+                nearest_origin = Eigen::Vector3d(map_from_base.transform.translation.x,
+                                                 map_from_base.transform.translation.y,
+                                                 map_from_base.transform.translation.z);
+            } catch (const tf2::TransformException& ex) {
+                RCLCPP_WARN_THROTTLE(
+                    get_logger(), *get_clock(), 2000,
+                    "robot base frame %s unavailable: %s; using observation origin",
+                    robot_base_frame_.c_str(), ex.what());
+            }
+        }
 
         msg::VisionTargetArray out;
         out.header.stamp = m.header.stamp; // 源观测时间，不用发布时间刷新
@@ -375,10 +408,8 @@ class VisionBackendNode : public rclcpp::Node {
             case msg::AutonomyIntent::AIM_PREFER_NEAREST:
                 std::stable_sort(out.targets.begin(), out.targets.end(),
                                  [&](const msg::VisionTarget& a, const msg::VisionTarget& b) {
-                                     return distance_sq(a, map_from_source_translation.x(),
-                                                        map_from_source_translation.y()) <
-                                            distance_sq(b, map_from_source_translation.x(),
-                                                        map_from_source_translation.y());
+                                     return distance_sq(a, nearest_origin.x(), nearest_origin.y()) <
+                                            distance_sq(b, nearest_origin.x(), nearest_origin.y());
                                  });
                 break;
             case msg::AutonomyIntent::AIM_PREFER_ZONE_INTRUDER:
@@ -411,6 +442,9 @@ class VisionBackendNode : public rclcpp::Node {
     Eigen::Quaterniond attitude_ = Eigen::Quaterniond::Identity();
     double field_center_x_m_ = 0.0;
     double field_center_y_m_ = 0.0;
+    double autonomy_intent_timeout_s_ = 0.5;
+    double tf_lookup_timeout_ms_ = 30.0;
+    std::string robot_base_frame_ = "base_link";
     IntentPolicy policy_;
     std::unique_ptr<be::AimPipeline> pipeline_;
     std::shared_ptr<tf2_ros::Buffer> tf_buffer_;

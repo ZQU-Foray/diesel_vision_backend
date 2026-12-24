@@ -410,6 +410,9 @@ TrackerResult Tracker::step(const std::vector<ArmorTrackObservation>& observatio
             (target_->state().xyz - center_before_secondary).norm();
         last_armor_id_ = best_id;
         last_color_ = best->color;
+        // 初始未知类别在后续观测变成已知时刷新对外类别；未知不覆盖已知。
+        if (best->reported_target_type >= 0 && best->reported_target_type <= 2)
+            reported_target_type_ = best->reported_target_type;
         ++updates_since_init_;
         missed_frames_ = 0;
         // 健康判据：半径被错误观测拖出合理区间时，轨迹已经不可用。

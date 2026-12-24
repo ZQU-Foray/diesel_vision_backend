@@ -41,4 +41,8 @@ TEST(TargetType, TrackerReportsUnknownInsteadOfInfantryFallback) {
 
     const be::TrackerResult result = tracker.step({observation}, 1.0);
     EXPECT_EQ(result.target_type, -1);
+
+    observation.reported_target_type = 0; // 后续观测已知，刷新对外类别
+    const be::TrackerResult known = tracker.step({observation}, 1.02);
+    EXPECT_EQ(known.target_type, 0);
 }
