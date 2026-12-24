@@ -5,7 +5,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 option(DIESEL_VISION_BUILD_ROS_SHELL
-    "Build optional ROS 2 backend shell (sentry)" ON)
+    "Build optional ROS 2 backend shell (sentry only); explicitly set ON for sentry" OFF)
 
 # 构建类型：未指定时默认 Release，与 CI（-DCMAKE_BUILD_TYPE=Release）保持一致。
 # 原因：空 CMAKE_BUILD_TYPE 既不定义 NDEBUG 也不加 -O2，会让 test_native_control_loop /

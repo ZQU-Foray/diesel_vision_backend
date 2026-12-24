@@ -36,15 +36,33 @@
 git clone git@github.com:ZQU-Foray/diesel_vision_backend.git
 cd diesel_vision_backend
 
-# 2. 依赖安装
+# 2. 依赖安装（仅在哨兵薄壳环境需要 ROS 2 / onboard 依赖）
+# 步兵/重装不使用 ROS 运行时，核心库不需要 rclcpp/onboard/tf2。
 rosdep install -y -r --from-paths . --ignore-src --rosdistro humble
 
-# 3. 构建
+# 3. 构建核心库（步兵/重装，默认不启用 ROS 薄壳）
 colcon build --symlink-install --cmake-args -DCMAKE_BUILD_TYPE=Release
+
+# 3b. 构建哨兵薄壳：显式打开；环境需先具备 rclcpp/rclcpp_components/
+#     std_msgs/geometry_msgs/tf2/tf2_ros/diesel_ros_interfaces_onboard，并先构建 onboard 包
+colcon build --symlink-install --cmake-args -DCMAKE_BUILD_TYPE=Release \
+  -DDIESEL_VISION_BUILD_ROS_SHELL=ON
 
 # 4. 运行
 # （待装配根就绪后补充）
 ```
+
+## 可选哨兵 ROS 薄壳参数
+
+核心库不依赖 ROS；哨兵薄壳通过 ROS 参数接收标定和台架配置，默认值保持原台架值：
+
+- `vehicle`：默认 `sentry`；`infantry/heavy` 不订阅 `autonomy/intent`
+- `tracker_radius_m=0.092`、`tracker_association_gate_m=0.25`
+- `handeye_rotation`（9 个数，默认单位阵）、`handeye_translation_m`（3 个数，默认 0）
+- `freshness_max_frame_age_s=0.06`、`freshness_max_attitude_gap_s=0.03`、
+  `freshness_max_command_age_s=0.055`、`freshness_attitude_time_offset_s=0.0`、
+  `freshness_max_attitude_receive_age_ms=100.0`
+- `output_source_frame`：默认空（使用观测 header），非单位手眼/真实姿态时指定 TF 源帧
 
 ## 依赖
 

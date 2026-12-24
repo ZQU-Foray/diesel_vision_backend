@@ -15,13 +15,9 @@
   <depend>eigen</depend>
 
   <depend>diesel_platform_core</depend>
-  <depend>rclcpp</depend>
-  <depend>rclcpp_components</depend>
-  <depend>std_msgs</depend>
-  <depend>geometry_msgs</depend>
-  <depend>tf2</depend>
-  <depend>tf2_ros</depend>
-  <depend>diesel_ros_interfaces_onboard</depend>
+  <!-- 哨兵可选 ROS 薄壳专用依赖（rclcpp/rclcpp_components/std_msgs/geometry_msgs/
+       tf2/tf2_ros/diesel_ros_interfaces_onboard）不在核心包声明；步兵/重装不使用
+       ROS 运行时，哨兵环境需自行提供这些依赖，见 README。 -->
 
   <export>
     <build_type>ament_cmake</build_type>
