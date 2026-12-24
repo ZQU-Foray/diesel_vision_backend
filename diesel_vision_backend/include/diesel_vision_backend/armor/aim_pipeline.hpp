@@ -17,8 +17,9 @@ namespace diesel_vision_backend {
 
 // 候选手眼外参 相机点乘R再加t得到云台点 只在这里转换一次
 // 标定文件由装配入口读取（读文件属前端/装配职责），本仓只接收结果。
-/// 目标类别解析：优先用 Observation.target_type；缺省时按步兵先验，
-/// 不再把 armor_id（板号）当类别用。
+/// 目标类别关联键解析：优先用 Observation.target_type；未知时回退通用的 1
+/// （tracker fallback profile）。对外汇报的类别由 Tracker 单独保存原始值，
+/// 不要把本函数返回值当 wire 类别；也不把 armor_id（板号）当类别用。
 int resolve_target_type(const Observation& observation);
 
 struct HandEyeCalibration {

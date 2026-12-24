@@ -58,11 +58,13 @@ void Tracker::reset() {
     target_.reset();
     state_ = TrackerState::Lost;
     robot_id_ = -1;
+    reported_target_type_ = -1;
     detected_frames_ = 0;
     missed_frames_ = 0;
     last_armor_id_ = -1;
     last_color_ = ArmorColor::Unknown;
     updates_since_init_ = 0;
+    track_id_ = 0;
 }
 
 bool Tracker::valid(const ArmorTrackObservation& observation) const {
@@ -96,6 +98,8 @@ TrackerResult Tracker::result(int associated_armor_id, int associated_observatio
     output.predicted_only = target_.has_value() && associated_observation_index < 0;
     output.missed_frames = missed_frames_;
     output.armor_color = last_color_;
+    output.track_id = track_id_;
+    output.target_type = reported_target_type_;
     if (target_)
         output.target = target_->state();
     output.diagnostics = diagnostics_;
@@ -147,6 +151,9 @@ TrackerResult Tracker::step(const std::vector<ArmorTrackObservation>& observatio
             target_.emplace(observation.xyz + offset, observation.yaw, profile.radius_m,
                             profile.initial_covariance_diag, profile.armor_count);
             apply_noise_model(*target_);
+            track_id_ = next_track_id_;
+            if (++next_track_id_ == 0)
+                next_track_id_ = 1;
             // 同帧若还能看到另一块"异奇偶"的板，直接解析算出高低差：
             // h = z(奇号板) - z(偶号板)。只靠滤波器等 1/3 号板被选中才更新，
             // 在"每帧只看到一块板"的场景里可能永远等不到（模拟器实测 h 恒为 0）。
@@ -169,6 +176,10 @@ TrackerResult Tracker::step(const std::vector<ArmorTrackObservation>& observatio
                 }
             }
             robot_id_ = observation.robot_id;
+            reported_target_type_ =
+                (observation.reported_target_type >= 0 && observation.reported_target_type <= 2)
+                    ? observation.reported_target_type
+                    : -1;
             last_armor_id_ = 0;
             detected_frames_ = 1;
             updates_since_init_ = 0;
@@ -399,6 +410,9 @@ TrackerResult Tracker::step(const std::vector<ArmorTrackObservation>& observatio
             (target_->state().xyz - center_before_secondary).norm();
         last_armor_id_ = best_id;
         last_color_ = best->color;
+        // 初始未知类别在后续观测变成已知时刷新对外类别；未知不覆盖已知。
+        if (best->reported_target_type >= 0 && best->reported_target_type <= 2)
+            reported_target_type_ = best->reported_target_type;
         ++updates_since_init_;
         missed_frames_ = 0;
         // 健康判据：半径被错误观测拖出合理区间时，轨迹已经不可用。

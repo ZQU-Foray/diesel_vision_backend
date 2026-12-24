@@ -24,9 +24,9 @@ enum class TargetClass : std::uint8_t {
 /// Unknown=红蓝不可靠，不得据此确认敌我。
 enum class ArmorColor : std::uint8_t { Blue = 0, Red = 1, Unknown = 2 };
 
-/// 前端检测前端输出的一帧观测（后端内部 POD）。
+/// 前端输出的一帧观测（后端内部 POD）。
 /// 检测类别、图像、PnP 都归 diesel_vision_frontend；后端只消费几何结果。
-/// 字段语义与 diesel_interfaces/protocol/vision.yaml 的 Observation 一一对应；
+/// 字段语义与 diesel_interfaces 的 VisionObservation.msg 一一对应；
 /// 时间在后端内部用单调秒（stamp_s），跨进程时由 interfaces 的纳秒 stamp 适配。
 struct Observation {
     double stamp_s = 0.0; ///< 采集时刻（与送入的 frame_stamp 同源，单调秒）
@@ -34,10 +34,8 @@ struct Observation {
     ObservationSource source = ObservationSource::OwnCamera; ///< 自车相机或友军共享
     Eigen::Vector3d xyz_camera = Eigen::Vector3d::Zero();    ///< 相机系平移，米
     Eigen::Vector3d normal_camera = Eigen::Vector3d::Zero(); ///< 相机系板面法向
-    /// 局部装甲板号：-1 未知；0..3 已关联板号；其他值非法。
-    /// 注意与 diesel_interfaces 的 Observation.msg 口径差异：msg 注释写「0–2」，
-    /// 但 RM 车体为 4 块板（0..3），本仓与前端 C++ 均按 0..3 实现；
-    /// 协议注释需在 interfaces 下次版本变更时对齐（不影响线上数值，仅文档）。
+    /// 局部装甲板号：-1 未知；0..3 已关联板号；其他值非法。与
+    /// VisionObservation.msg 的 int8 armor_id 口径一致。
     int armor_id = -1;
     bool normal_valid = false;       ///< PnP 多解或退化时法向不可用，只保留位置
     double reprojection_error = 0.0; ///< 前端重投影误差，像素
