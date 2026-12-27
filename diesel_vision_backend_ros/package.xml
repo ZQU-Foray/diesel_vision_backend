@@ -6,7 +6,7 @@
   <description>哨兵视觉后端 ROS 2 薄壳：VisionObservationArray → AimPipeline → VisionTargetArray</description>
 
   <maintainer email="295817059@qq.com">谢佳平</maintainer>
-  <license>TODO</license>
+  <license>Proprietary</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 

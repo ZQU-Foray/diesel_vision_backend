@@ -6,7 +6,7 @@
   <description>Foray 自瞄（哨兵/步兵/英雄共用）：多源目标融合与注入 · 友军过滤 · 弹道解算与云台伺服</description>
 
   <maintainer email="295817059@qq.com">谢佳平</maintainer>
-  <license>TODO</license>
+  <license>Proprietary</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 

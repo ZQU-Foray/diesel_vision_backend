@@ -15,7 +15,9 @@
 #include "diesel_vision_backend/armor/observation.hpp"
 #include "diesel_vision_backend/armor/world_snapshot.hpp"
 
+#ifdef DIESEL_VISION_HAS_AUTONOMY_INTENT
 #include "diesel_ros_interfaces_onboard/msg/autonomy_intent.hpp"
+#endif
 #include "diesel_ros_interfaces_onboard/msg/vision_observation_array.hpp"
 #include "diesel_ros_interfaces_onboard/msg/vision_target.hpp"
 #include "diesel_ros_interfaces_onboard/msg/vision_target_array.hpp"
@@ -205,14 +207,19 @@ class VisionBackendNode : public rclcpp::Node {
         pub_ =
             create_publisher<msg::VisionTargetArray>("vision/targets", rclcpp::QoS(10).reliable());
         // 只有哨兵订阅决策意图；步兵/重装只消费 vision/observations。
+#ifdef DIESEL_VISION_HAS_AUTONOMY_INTENT
         if (sentry_) {
             intent_sub_ = create_subscription<msg::AutonomyIntent>(
                 "autonomy/intent", rclcpp::QoS(10).reliable(),
                 [this](msg::AutonomyIntent::SharedPtr m) { on_intent(*m); });
         }
-        RCLCPP_INFO(
-            get_logger(), "vision_backend shell up: vehicle=%s intent=%s radius=%.4fm gate=%.3fm",
-            vehicle_.c_str(), sentry_ ? "on" : "off", tracker_radius_m, tracker_association_gate_m);
+        const char* intent_state = sentry_ ? "on" : "off";
+#else
+        const char* intent_state = "unavailable";
+#endif
+        RCLCPP_INFO(get_logger(),
+                    "vision_backend shell up: vehicle=%s intent=%s radius=%.4fm gate=%.3fm",
+                    vehicle_.c_str(), intent_state, tracker_radius_m, tracker_association_gate_m);
         RCLCPP_INFO(
             get_logger(),
             "freshness frame=%.3fs gap=%.3fs cmd=%.3fs offset=%.4fs recv=%.1fms "
@@ -237,6 +244,7 @@ class VisionBackendNode : public rclcpp::Node {
         std::uint8_t hurt_armor_hint = 255;
     };
 
+#ifdef DIESEL_VISION_HAS_AUTONOMY_INTENT
     void on_intent(const msg::AutonomyIntent& m) {
         const double stamp_s = rclcpp::Time(m.header.stamp).seconds();
         if (!std::isfinite(stamp_s)) {
@@ -263,6 +271,7 @@ class VisionBackendNode : public rclcpp::Node {
         }
         policy_.valid = true;
     }
+#endif
 
     void on_obs(const msg::VisionObservationArray& m) {
         if (m.source > 1) {
@@ -343,6 +352,7 @@ class VisionBackendNode : public rclcpp::Node {
         // AIM_PREFER_NEAREST 应为车体中心而不是相机/云台原点；只有该策略生效时
         // 才查地图中的 robot_base_frame，查不到才回退到观测源帧原点。
         Eigen::Vector3d nearest_origin = map_from_source_translation;
+#ifdef DIESEL_VISION_HAS_AUTONOMY_INTENT
         if (sentry_ && policy_.valid &&
             policy_.aim_policy == msg::AutonomyIntent::AIM_PREFER_NEAREST &&
             !robot_base_frame_.empty()) {
@@ -360,6 +370,7 @@ class VisionBackendNode : public rclcpp::Node {
                     robot_base_frame_.c_str(), ex.what());
             }
         }
+#endif
 
         msg::VisionTargetArray out;
         out.header.stamp = m.header.stamp; // 源观测时间，不用发布时间刷新
@@ -387,6 +398,7 @@ class VisionBackendNode : public rclcpp::Node {
         // 哨兵消费决策给出的 aim_policy 目标偏好和 preferred_target_id。
         // 当前单目标跟踪器下大多数偏好排序不会改变数量，但代码路径已按契约接通，
         // 后续多目标时直接生效；AIM_NONE 立即清空目标。
+#ifdef DIESEL_VISION_HAS_AUTONOMY_INTENT
         if (sentry_ && policy_.valid) {
             auto distance_sq = [](const msg::VisionTarget& target, double x, double y) {
                 if (!std::isfinite(target.position.x) || !std::isfinite(target.position.y))
@@ -435,6 +447,7 @@ class VisionBackendNode : public rclcpp::Node {
                                              }),
                               out.targets.end());
         }
+#endif
         pub_->publish(out);
     }
 
@@ -452,7 +465,9 @@ class VisionBackendNode : public rclcpp::Node {
     std::shared_ptr<tf2_ros::Buffer> tf_buffer_;
     std::shared_ptr<tf2_ros::TransformListener> tf_listener_;
     rclcpp::Subscription<msg::VisionObservationArray>::SharedPtr sub_;
+#ifdef DIESEL_VISION_HAS_AUTONOMY_INTENT
     rclcpp::Subscription<msg::AutonomyIntent>::SharedPtr intent_sub_;
+#endif
     rclcpp::Publisher<msg::VisionTargetArray>::SharedPtr pub_;
 };
 
