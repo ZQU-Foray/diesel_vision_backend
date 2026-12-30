@@ -95,9 +95,16 @@ std::uint8_t armor_color_to_wire(be::ArmorColor value) {
 }
 
 be::TargetClass target_class_from_wire(std::uint8_t value) {
-    if (value == msg::VisionObservation::TARGET_CLASS_ARMOR)
+    switch (value) {
+    case msg::VisionObservation::TARGET_CLASS_ARMOR:
         return be::TargetClass::Armor;
-    return be::TargetClass::Unknown;
+    case msg::VisionObservation::TARGET_CLASS_OUTPOST:
+        return be::TargetClass::Outpost;
+    case msg::VisionObservation::TARGET_CLASS_BASE:
+        return be::TargetClass::Base;
+    default:
+        return be::TargetClass::Unknown;
+    }
 }
 
 double finite_or_nan(double value) {
@@ -284,7 +291,7 @@ class VisionBackendNode : public rclcpp::Node {
             RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000,
                                  "autonomy intent expired; fall back to no preference");
         }
-        // RMUL 3V3 仅自车相机；内部仍保留多源枚举供后续扩展。
+        // 当前仅自车相机；内部仍保留多源枚举供后续扩展。
         const be::ObservationSource source = be::ObservationSource::OwnCamera;
 
         std::vector<be::Observation> observations;
