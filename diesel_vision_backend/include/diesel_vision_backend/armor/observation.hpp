@@ -11,7 +11,7 @@ namespace diesel_vision_backend {
 /// I8 接入 ROS 包后本枚举删除，直接消费 interfaces 生成的消息。
 enum class ObservationSource : std::uint8_t { OwnCamera = 0, AllyShared = 1 };
 
-/// 目标类别。与 diesel_interfaces 的 TargetClass 数值一致。
+/// 目标类别。内部保留旧 RMUC/SP 扩展；RMUL 3V3 的 ROS 线缆契约只接受 ARMOR/UNKNOWN。
 enum class TargetClass : std::uint8_t {
     Armor = 0,
     EnergyMechanism = 1,

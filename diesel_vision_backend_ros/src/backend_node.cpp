@@ -19,6 +19,7 @@
 #ifdef DIESEL_VISION_HAS_AUTONOMY_INTENT
 #include "diesel_ros_interfaces_onboard/msg/autonomy_intent.hpp"
 #endif
+#include "diesel_ros_interfaces_onboard/msg/vision_observation.hpp"
 #include "diesel_ros_interfaces_onboard/msg/vision_observation_array.hpp"
 #include "diesel_ros_interfaces_onboard/msg/vision_target.hpp"
 #include "diesel_ros_interfaces_onboard/msg/vision_target_array.hpp"
@@ -94,8 +95,8 @@ std::uint8_t armor_color_to_wire(be::ArmorColor value) {
 }
 
 be::TargetClass target_class_from_wire(std::uint8_t value) {
-    if (value <= static_cast<std::uint8_t>(be::TargetClass::Unknown))
-        return static_cast<be::TargetClass>(value);
+    if (value == msg::VisionObservation::TARGET_CLASS_ARMOR)
+        return be::TargetClass::Armor;
     return be::TargetClass::Unknown;
 }
 
