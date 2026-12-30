@@ -201,6 +201,7 @@ int main(int argc, char** argv) {
                                 ? be::ArmorColor::Blue
                                 : be::ArmorColor::Unknown;
             o.normal_valid = true;
+            o.pose_valid = true; // 上面已检查 pose.success，位置可用
             o.reprojection_error = armor.pose.reprojection_error;
             o.confidence = armor.detection.confidence;
             obs.push_back(o);

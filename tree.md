@@ -1,5 +1,34 @@
 # 目录结构说明
 
+## 2026-12-24 双 package 结构
+
+本仓采用两个 ROS 2 package，避免哨兵 ROS 依赖进入核心库：
+
+- `diesel_vision_backend/`：L4 核心算法（融合、跟踪、瞄准、测试、工具）
+- `diesel_vision_backend_ros/`：哨兵可选 ROS 薄壳（`vision_backend_node`）
+
+步兵/重装只构建 `diesel_vision_backend`；哨兵构建两个包。下方带日期的旧目录树仅保留历史记录，
+当前构建入口以根 `README.md` 为准。
+
+## 当前目录结构（容器布局）
+
+```text
+.
+├── diesel_vision_backend/
+│   ├── include/diesel_vision_backend/
+│   ├── src/
+│   ├── test/
+│   ├── tools/
+│   ├── CMakeLists.txt / package.xml
+│   └── README.md / plan.md / decision.md
+├── diesel_vision_backend_ros/
+│   ├── src/backend_node.cpp
+│   ├── CMakeLists.txt / package.xml
+│   └── README.md
+├── README.md / plan.md / decision.md / tree.md
+└── AGENTS.md / .clang-format / .diesel-layer / .github/
+```
+
 `src/armor/fusion.cpp` 接收前端未知局部板号 `-1` 并分别保留观测；
 `src/armor/tracker.cpp` 后续按几何关联板号。契约见 `armor/observation.hpp`。
 

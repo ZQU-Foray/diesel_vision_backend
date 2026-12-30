@@ -45,6 +45,8 @@ WorldSnapshotData build_world_snapshot(const TrackerResult& result, double stamp
     }
     const TargetState& target = result.target.value();
     SnapshotTrack track;
+    track.track_id = result.track_id;
+    track.target_type = result.target_type;
     track.armor_id = result.associated_armor_id;
     track.xyz_world = target.xyz;
     track.velocity_world = target.vxyz;

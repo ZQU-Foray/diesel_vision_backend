@@ -352,3 +352,32 @@ TEST(Tracker, 关闭弱更新时半径不动但高低差可由同帧异奇偶板
         }
     }
 }
+
+TEST(Tracker, 稳定轨迹号跨短暂丢失保持不变重建换号) {
+    Tracker tracker(config());
+    const auto first = tracker.step({plate(4.8, 0.0)}, 1.00);
+    ASSERT_TRUE(first.target.has_value());
+    const std::uint32_t id = first.track_id;
+    ASSERT_NE(id, 0U);
+
+    const auto second = tracker.step({plate(5.0, -0.2, 1, M_PI / 2.0)}, 1.01);
+    EXPECT_EQ(second.state, TrackerState::Tracking);
+    EXPECT_EQ(second.track_id, id);
+
+    const auto lost1 = tracker.step({}, 1.02);
+    EXPECT_EQ(lost1.state, TrackerState::TempLost);
+    EXPECT_EQ(lost1.track_id, id);
+    const auto lost2 = tracker.step({}, 1.03);
+    EXPECT_EQ(lost2.state, TrackerState::TempLost);
+    EXPECT_EQ(lost2.track_id, id);
+
+    const auto gone = tracker.step({}, 1.04);
+    EXPECT_EQ(gone.state, TrackerState::Lost);
+    EXPECT_EQ(gone.track_id, 0U);
+    EXPECT_FALSE(gone.target.has_value());
+
+    const auto reacquired = tracker.step({plate(4.8, 0.0)}, 1.05);
+    ASSERT_TRUE(reacquired.target.has_value());
+    EXPECT_NE(reacquired.track_id, 0U);
+    EXPECT_NE(reacquired.track_id, id);
+}

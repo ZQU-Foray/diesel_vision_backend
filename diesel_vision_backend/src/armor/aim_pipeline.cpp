@@ -49,8 +49,15 @@ std::optional<Eigen::Quaterniond> interpolate_attitude(const std::vector<Attitud
 int resolve_target_type(const Observation& observation) {
     if (observation.target_type >= 0 && observation.target_type <= 2)
         return observation.target_type;
-    return 1; // 未知类别回落通用默认（tracker fallback profile，非特指步兵几何）；不用板号当类别
+    return 1; // 关联键回落通用默认（tracker fallback profile）；对外类别另存原值
 }
+
+namespace {
+int reported_target_type(const Observation& observation) {
+    return (observation.target_type >= 0 && observation.target_type <= 2) ? observation.target_type
+                                                                          : -1;
+}
+} // namespace
 
 TrackerConfig runtime_tracker_config(double radius, double gate) {
     if (!std::isfinite(radius) || radius <= 0 || !std::isfinite(gate) || gate <= 0)
@@ -154,14 +161,19 @@ AimPipelineResult AimPipeline::process_observations(std::vector<Observation> obs
         const Eigen::Vector3d world =
             (*q) * (handeye_.rotation * observation.xyz_camera + handeye_.translation_m);
         direct.push_back(world);
-        if (!observation.normal_valid || !observation.normal_camera.allFinite())
-            continue;
-        const Eigen::Vector3d normal = (*q) * (handeye_.rotation * observation.normal_camera);
-        if (!normal.allFinite() || std::hypot(normal.x(), normal.y()) < 1e-6)
-            continue;
-        // Q-36：板号与目标类别分离；类别缺省按步兵先验，避免整条观测被 valid() 拒掉。
-        tracked_observations.push_back({world, std::atan2(normal.y(), normal.x()),
-                                        resolve_target_type(observation), observation.armor_color});
+        double yaw = std::atan2(world.y(), world.x());
+        if (observation.normal_valid && observation.normal_camera.allFinite()) {
+            const Eigen::Vector3d normal = (*q) * (handeye_.rotation * observation.normal_camera);
+            if (normal.allFinite() && std::hypot(normal.x(), normal.y()) >= 1e-6) {
+                // 前端法向朝外；Tracker/Target 的 yaw 约定指向“板→车心”，入层取反。
+                const Eigen::Vector3d inward = -normal;
+                yaw = std::atan2(inward.y(), inward.x());
+            }
+        }
+        // 法向不可信时按 SP25 同样退化为“装甲板正对自车”，用视线方位角建轨。
+        tracked_observations.push_back({world, yaw, resolve_target_type(observation),
+                                        observation.armor_color,
+                                        reported_target_type(observation)});
     }
     result.world_observation_count = static_cast<int>(tracked_observations.size());
     if (config_.backend == AimBackend::DirectPnP) {

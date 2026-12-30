@@ -67,6 +67,9 @@ if(BUILD_TESTING)
     ament_add_gtest(test_target_type test/test_target_type.cpp)
     target_link_libraries(test_target_type ${PROJECT_NAME})
 
+    ament_add_gtest(test_intent_policy test/test_intent_policy.cpp)
+    target_link_libraries(test_intent_policy ${PROJECT_NAME})
+
     ament_add_gtest(test_aim_pipeline test/test_aim_pipeline.cpp)
     target_link_libraries(test_aim_pipeline ${PROJECT_NAME})
     ament_add_gtest(test_native_control_loop test/test_native_control_loop.cpp)
@@ -137,5 +140,6 @@ if(diesel_vision_frontend_FOUND AND MVS_INCLUDE_DIR AND MVS_LIBRARY)
       BUILD_RPATH "${_vision_autoaim_mvs_dir};${_vision_frontend_onnx_dir}")
   install(TARGETS diesel_vision_backend_auto_aim RUNTIME DESTINATION lib/${PROJECT_NAME})
 endif()
+
 
 ament_package()
