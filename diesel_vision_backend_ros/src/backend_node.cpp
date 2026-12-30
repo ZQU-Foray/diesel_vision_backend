@@ -276,11 +276,6 @@ class VisionBackendNode : public rclcpp::Node {
 #endif
 
     void on_obs(const msg::VisionObservationArray& m) {
-        if (m.source > 1) {
-            RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000, "invalid observation source=%u",
-                                 static_cast<unsigned>(m.source));
-            return;
-        }
         const double frame_stamp = rclcpp::Time(m.header.stamp).seconds();
         const double now = this->now().seconds();
         if (sentry_ && policy_.valid &&
@@ -289,8 +284,8 @@ class VisionBackendNode : public rclcpp::Node {
             RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000,
                                  "autonomy intent expired; fall back to no preference");
         }
-        const be::ObservationSource source =
-            m.source == 1 ? be::ObservationSource::AllyShared : be::ObservationSource::OwnCamera;
+        // RMUL 3V3 仅自车相机；内部仍保留多源枚举供后续扩展。
+        const be::ObservationSource source = be::ObservationSource::OwnCamera;
 
         std::vector<be::Observation> observations;
         observations.reserve(m.observations.size());
