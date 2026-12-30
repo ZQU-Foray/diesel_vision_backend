@@ -61,6 +61,7 @@ colcon build --symlink-install --packages-select diesel_vision_backend diesel_vi
 核心库不依赖 ROS；哨兵薄壳通过 ROS 参数接收标定和台架配置，默认值保持原台架值：
 
 - `vehicle`：默认 `sentry`；`infantry/heavy` 不订阅 `autonomy/intent`
+  `autonomy/intent` 仅在 onboard 接口包提供 `AutonomyIntent` 时启用；视觉-only 接口下自动关闭
 - `tracker_radius_m=0.092`、`tracker_association_gate_m=0.25`
 - `handeye_rotation`（9 个数，默认单位阵）、`handeye_translation_m`（3 个数，默认 0）
 - `gimbal_to_world_quaternion_wxyz`（4 个数，默认 `[1,0,0,0]`；静态 bench 参数，

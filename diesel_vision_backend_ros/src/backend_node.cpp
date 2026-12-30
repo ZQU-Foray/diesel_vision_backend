@@ -1,6 +1,7 @@
 // 视觉后端 ROS2 薄壳（可选）：订阅 VisionObservationArray，调 AimPipeline，
 // 发布 VisionTargetArray 给决策。算法核心仍是纯 C++，不依赖 ROS。
-// vehicle=sentry 时额外订阅并消费 autonomy/intent；infantry/heavy 只消费观测。
+// vehicle=sentry 且接口包提供 AutonomyIntent 时额外订阅并消费 autonomy/intent；
+// infantry/heavy 只消费观测。
 //
 // 契约：#21 最终定稿。
 // - 话题 vision/observations（SensorDataQoS）→ 内部 Observation（目标场）

@@ -6,7 +6,7 @@
 - 调用 `AimPipeline`；
 - 通过 TF 把目标转换到 `map`；
 - 发布 `VisionTargetArray`；
-- 哨兵才订阅并消费 `autonomy/intent`。
+- 哨兵才订阅并消费 `autonomy/intent`；该订阅以 onboard 接口包提供 `AutonomyIntent` 为条件，接口包暂未提供时自动关闭，其余功能不受影响。
 
 ## 依赖
 
